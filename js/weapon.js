@@ -108,6 +108,7 @@ export class Weapon{
     if(!action)return;
     const before=action.time;
     action.time+=dt;
+    if(before<.18&&action.time>=.18)g.sound.play('uncap');
     if(before<.4&&action.time>=.4)g.sound.play('inject');
     if(before<.8-1e-8&&action.time>=.8-1e-8&&g.player.hp>0){
       const gain=Math.min(CFG.hp-g.player.hp,Math.round(CFG.hp*this.spec.heal));

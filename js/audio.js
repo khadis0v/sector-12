@@ -101,6 +101,11 @@ export class Sound {
       layer(this.noise,1050,530,.73,.078,.01,'bandpass',2.4);
       return;
     }
+    if(type==='uncap'){
+      layer(this.noise,6400,2700,.19,.021);
+      layer(this.noise,1850,640,.38,.058,.009,'bandpass',3);
+      return;
+    }
     if(type==='inject'){
       layer(this.noise,3400,780,.42,.056);
       layer(this.noise,5100,1600,.19,.41,.026,'bandpass',1.8);

@@ -5,12 +5,12 @@ import {random} from './config.js';
 
 const V=T.Vector3,forward=new V(0,0,1),across=new V(1,0,0),up=new V(0,1,0);
 const smooth=T.MathUtils.smoothstep;
-const hide=0x25292e,leather=0x393e43,cloth=0x464d51,seam=0x777d78,
-  reinforcement=0x1a1e22,edge=0x555e61,webbing=0x3b4142,sleeve=0x323937;
+export const hide=0x242726,leather=0x3c403c,cloth=0x676b60,seam=0xaaa593,
+  reinforcement=0x151818,edge=0x646860,webbing=0x51564c,sleeve=0x393e3b;
 
 // Each ring is [x,y,z,half width,half depth]. The two radii let the glove
 // flatten against a handle and broaden over the knuckles and the heel.
-function loft(root,color,rings,guide=up,sides=12,folds=0){
+export function loft(root,color,rings,guide=up,sides=12,folds=0){
   const points=rings.map(r=>new V(...r));
   const vertices=[],faces=[],axis=new V(),u=new V(),v=new V(),p=new V();
   for(let i=0;i<points.length;i++){
@@ -38,38 +38,78 @@ function loft(root,color,rings,guide=up,sides=12,folds=0){
   piece.userData.tint=color;root.add(piece);
 }
 
-function fabric(){
+let textile;
+export function fabric(){
+  if(textile)return textile;
   const rng=random(1533);
   const map=paint(256,256,(c,w,h)=>{
-    const pixels=c.createImageData(w,h);
+    const pixels=c.createImageData(w,h),weave=[133,164,179,156,182,239,231,173,201,255,248,207,166,224,217,178];
     for(let y=0;y<h;y++)for(let x=0;x<w;x++){
       const i=4*(y*w+x);
-      const yarn=((x+y)%5<2?12:-9)+(x%32===0||y%32===0?-23:0);
-      const shade=219+yarn+(rng()-.5)*47;
+      const thread=((x+2*(y>>2))%4)*4+y%4;
+      const shade=weave[thread]+(rng()-.5)*55;
       pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=shade;
       pixels.data[i+3]=255;
     }
     c.putImageData(pixels,0,0);
   });
-  return new T.MeshStandardMaterial({map,roughness:.83,vertexColors:true});
+  textile=new T.MeshStandardMaterial({map,bumpMap:map,bumpScale:.0011,roughness:.8,vertexColors:true});
+  return textile;
 }
 
-// One render batch for each hand and sleeve. Project the weave at a fixed
-// density so it doesn't stretch over the fingertips or the long forearm.
-function sew(root,material){
+// One render batch for each hand and sleeve. Tight grain on the leather
+// and pads, coarse weave on the back of the hand and nylon webbing.
+const grain=new Map([[cloth,3.2],[webbing,3.8],[sleeve,5.4],[hide,11],[reinforcement,14]]
+  .map(([tint,density])=>[Math.fround(new T.Color(tint).r),density]));
+export function sew(root,material=fabric()){
   bake(root);
   const mesh=root.children[0];
-  const {position:p,normal:n,uv}=mesh.geometry.attributes;
+  const {position:p,normal:n,uv,color}=mesh.geometry.attributes;
   for(let i=0;i<p.count;i+=3){
     const x=Math.abs(n.getX(i)),y=Math.abs(n.getY(i)),z=Math.abs(n.getZ(i));
+    const scale=material===textile?(grain.get(color.getX(i))??7):3.35;
     for(let j=i;j<i+3;j++){
       const a=z>Math.max(x,y)?p.getX(j):p.getZ(j);
       const b=y>Math.max(x,z)?p.getX(j):p.getY(j);
-      uv.setXY(j,a*4.4,b*4.4);
+      uv.setXY(j,a*scale,b*scale);
     }
   }
   mesh.material=material;
   return root;
+}
+
+// Each pad has a soft welt, a moulded shell and two ventilation holes.
+// In the local frame the outside of the glove faces +Z.
+export function pad(parent,x,y,z,width,height,rx=0,ry=0,rz=0){
+  const patch=group(parent,x,y,z);
+  patch.rotation.set(rx,ry,rz);
+  const w=width*.5,h=height*.5;
+  loft(patch,reinforcement,[[0,0,-.013,w*.87,h*.87],[0,0,.001,w,h],
+    [0,0,.006,w*.94,h*.94]],across,16);
+  loft(patch,hide,[[0,0,.005,w*.92,h*.91],[0,0,.012,w*.8,h*.77],
+    [0,0,.015,w*.58,h*.59],[0,0,.016,w*.3,h*.26]],across,16);
+  for(const s of [-1,1]){
+    box(patch,reinforcement,s*width*.14,height*.08,.016,.004,.007,.002,.001);
+    box(patch,leather,0,s*h*.63,.012,width*.38,.002,.003,.001,-s*.55);
+  }
+}
+
+// Shared segmented wrist strap, built about the sleeve's Z axis.
+export function strap(parent,r,z){
+  const band=group(parent,0,0,z);
+  for(let i=0;i<24;i++){
+    const piece=group(band);
+    piece.rotation.z=i*Math.PI/12;
+    box(piece,reinforcement,0,r,0,r*.26,.012,.06,.003);
+    box(piece,i%4?webbing:edge,0,r+.007,0,r*.21,.008,.046,.003);
+    box(piece,hide,0,r+.011,.017,r*.18,.002,.003);
+  }
+  const tab=group(band);
+  tab.rotation.z=.27;
+  box(tab,reinforcement,0,r+.012,0,.082,.016,.062,.007);
+  box(tab,edge,0,r+.019,0,.068,.011,.049,.004);
+  box(tab,hide,0,r+.023,0,.058,.008,.039,.004);
+  for(let i=-1;i<=1;i++)box(tab,0xb49256,i*.014,r+.028,0,.006,.003,.018,.001,0,-.35);
 }
 
 // Open the supporting hand at two knuckles per finger. The reinforcement
@@ -119,9 +159,8 @@ function glove(mat,trigger,open=false){
     }
     loft(root,i%2?0x303439:leather,finger);
     // Padded knuckles, articulated flex grooves and an abrasion strip.
-    box(root,reinforcement,.117,y,-.032+z,.031,r*1.78,.075,.014,0,-.14);
-    box(root,edge,.13,y,-.037+z,.009,r*1.36,.046,.004,0,-.14);
-    for(let j=0;j<3;j++)box(root,hide,.135,y,-.053+j*.013+z,.005,r*1.4,.007,.002,0,-.14);
+    pad(root,.117,y,-.034+z,r*1.8,.072,0,1.71,Math.PI/2);
+    for(let j=0;j<4;j++)box(root,seam,.116,y-r*.73,-.054+j*.012+z,.003,.002,.006,.001);
     if(!curl){
       box(tips,reinforcement,-.087,y+.003,-.07,.017,r*1.62,.043,.007,0,.49);
       box(tips,hide,-.1,y+.002,-.024,.012,r*1.55,.032,.006);
@@ -152,7 +191,11 @@ function glove(mat,trigger,open=false){
     [.124,-.006,.052,.087,.014],[.114,-.013,.094,.069,.011],
     [.104,-.022,.114,.056,.005]
   ],up,16);
-  for(let j=0;j<3;j++)box(root,hide,.139,.047-j*.046,.022,.008,.01,.054,.004,-.19,.06);
+  for(let j=0;j<3;j++)box(root,hide,.139,.047-j*.046,.019,.008,.012,.048,.004,-.19,.06);
+  for(let j=0;j<12;j++){
+    box(root,seam,.141,-.063+j*.011,.043,.003,.006,.002,.001);
+    box(root,hide,.141,-.063+j*.011,-.008,.003,.006,.002,.001);
+  }
   for(let i=0;i<9;i++){
     const f=i/8;
     box(root,seam,.131-f*f*.014,.067-f*.025,.006+.091*f,.004,.003,.007,.001,.26);
@@ -172,16 +215,7 @@ function jacket(mat){
     [.518,.141],[.554,.13],[.569,.14],[.655,.143],[.839,.153],[1.18,.156]],.097);
   bands(reinforcement,[[.013,.093],[.018,.102],[.099,.107],[.105,.099]]);
   bands(webbing,[[.024,.103],[.028,.105],[.087,.108],[.094,.106]]);
-  for(let i=0;i<5;i++){
-    const z=.035+i*.011;
-    bands(hide,[[z,.105+i*.0006],[z+.004,.106+i*.0006]]);
-  }
-  const latch=group(root,-.051,.077,.057);
-  latch.rotation.z=.57;
-  box(latch,reinforcement,0,.009,0,.126,.026,.078,.011);
-  box(latch,edge,0,.023,0,.091,.009,.054,.004);
-  box(latch,hide,0,.029,0,.083,.009,.044,.004);
-  for(let i=-1;i<=1;i++)box(latch,0xc49543,i*.018,.034,.001,.009,.003,.027,.001,0,-.36);
+  strap(root,.108,.059);
   return sew(root,mat);
 }
 
