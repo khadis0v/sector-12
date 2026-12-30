@@ -20,7 +20,6 @@ async function invitationHeader(){
   const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(invite));
   return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
 }
-const hint='Браузер запомнит ник и будет отправлять лучшие результаты.';
 function read(){
   try{return JSON.parse(localStorage.getItem(storageKey))}catch{return null}
 }
@@ -78,7 +77,7 @@ class Ranking{
     this.mode=mode;clearInterval(this.timer);
     if(mode==='playing')return;
     if(solo){
-      $('rank-status').textContent='Откройте игру по приглашению из чата, чтобы увидеть общий топ.';
+      $('ranking').hidden=true;
       return;
     }
     this.prompt(this.conflict);
@@ -88,7 +87,7 @@ class Ranking{
   prompt(error){
     this.conflict=error;
     this.form.hidden=this.mode!=='over'||!!this.profile.name;
-    $('score-hint').textContent=error||hint;
+    $('score-hint').textContent=error||'';
     $('score-hint').classList.toggle('error',!!error);
     this.field.setAttribute('aria-invalid',String(!!error));
   }
@@ -134,7 +133,7 @@ class Ranking{
       if(posting&&error.status===400&&p.best%100!==0){
         // A running server from before variable rewards only accepts multiples of 100.
         // Keep the profile and pending record until it has restarted.
-        $('rank-status').textContent='Рекорд сохранён в браузере. Для отправки нужно обновить сервер рейтинга.';
+        $('rank-status').textContent='Попробуем отправить рекорд позже.';
       }else if(posting&&(error.status===409||error.status===400)){
         p.name='';this.persist();
         this.prompt(error.status===409?'Это имя уже занято, выберите другое.':'Проверьте имя и повторите попытку.');
@@ -145,7 +144,7 @@ class Ranking{
           p.name&&p.best>p.saved?'Отправим рекорд, когда восстановится связь.':'Обновим таблицу, когда восстановится связь.';
       }
     }finally{
-      if(this.temporary)$('rank-status').textContent='Браузер не сохраняет имя после закрытия страницы.';
+      if(this.temporary)$('rank-status').textContent='В следующий раз понадобится снова ввести ник.';
       this.form.querySelector('button').disabled=false;this.field.disabled=false;
       this.busy=false;
       if(this.again){this.again=false;this.sync()}

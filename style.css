@@ -220,10 +220,7 @@ output{top:4%;right:3%;font-size:13px}
 }
 @media(min-width:600px){#equipment{left:50%;right:auto;transform:translateX(-50%);bottom:5%;white-space:nowrap}}
 
-.desktop-hint{display:none}
-@media (pointer:coarse) and (hover:none), (max-width:510px) and (min-height:640px){
-  body[data-mode="menu"] .desktop-hint{display:block;color:var(--light);font-size:14px;margin:0 0 12px}
-}
+body:not([data-mode]){display:grid;place-items:center;min-height:100vh;min-height:100dvh;padding:16px;text-align:center}
 @media (pointer:fine){
   #poster:not([hidden]) ~ #menu #loadout[hidden]{display:grid!important;visibility:hidden}
 }

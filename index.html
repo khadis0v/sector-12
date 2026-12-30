@@ -14,7 +14,8 @@
     {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
   </script>
 </head>
-<body data-mode="menu">
+<body>
+  <template id="desktop-game">
   <svg width="0" height="0" class="icons" aria-hidden="true">
     <symbol id="target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 1v5m0 12v5M1 12h5m12 0h5"/></symbol>
     <symbol id="skull" viewBox="0 0 24 24"><path d="M7 17.5 4 16l-1-5a9 9 0 0 1 18 0l-1 5-3 1.5V21H7zm3 1V21m4-2.5V21"/><path fill="currentColor" stroke="none" d="M6 10l5 1.5C10 16 5 14 6 10m12 0-5 1.5c1 4.5 6 2.5 5-1.5M12 13l1.5 3h-3z"/></symbol>
@@ -94,7 +95,6 @@
           <span>Дробовик</span>
         </button>
       </div>
-      <p class="desktop-hint">Для игры нужны мышь и клавиатура.</p>
       <button id="start" disabled><svg><use href="#play"/></svg><span>Загрузка</span>
         <svg class="stripes" viewBox="0 0 52 64" preserveAspectRatio="none" aria-hidden="true"><path d="M-2 64L28 0M10 64L40 0M22 64L52 0M34 64L64 0"/></svg>
       </button>
@@ -185,32 +185,40 @@
     <div id="feed" role="log" aria-label="История боя"></div>
     <output id="fps" hidden></output>
   </aside>
+  </template>
   <script type="module">
-    import {ranking} from './js/ranking.js';
-    ranking.show('menu');
-    const button=document.getElementById('start');
-    function boot(){
-      button.disabled=true;
-      button.querySelector('span').textContent='Загрузка';
-      document.getElementById('sound').hidden=false;
-      document.getElementById('fullscreen').hidden=false;
-      import('./js/main.js').then(()=>{
+    // Keep game assets inert on phones, including when rotated. Window width
+    // alone does not distinguish a phone from a narrow desktop window.
+    const mobile=navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod|Windows Phone/i.test(navigator.userAgent);
+    const touchOnly=navigator.maxTouchPoints>0 && !matchMedia('(any-pointer:fine)').matches;
+    const iPad=navigator.platform==='MacIntel' && navigator.maxTouchPoints>1;
+    if(mobile || touchOnly || iPad){
+      document.body.textContent='Игра доступно только на ПК';
+    }else if(location.protocol==='file:'){
+      // Local HTML cannot import the game modules in Chrome.
+      const invite=/^#team=[a-f0-9]{48}$/.test(location.hash)?location.hash:'';
+      location.replace('https://khadis0v.github.io/sector-12/'+invite);
+    }else{
+      const game=document.getElementById('desktop-game');
+      document.body.dataset.mode='menu';
+      game.replaceWith(game.content);
+      boot();
+    }
+    async function boot(){
+      try{
+        const {ranking}=await import('./js/ranking.js');
+        ranking.show('menu');
+        await import('./js/main.js');
         document.getElementById('poster').hidden=true;
-      }).catch(error=>{
-      console.error(error);
-      document.getElementById('notice').textContent=location.protocol==='file:'?'Запустите локальный сервер по инструкции в README.md.':'Не удалось открыть арену. Проверьте подключение к интернету и поддержку WebGL 2.';
+      }catch(error){
+        console.error(error);
+        const button=document.getElementById('start');
+        document.getElementById('notice').textContent='Не удалось загрузить игру. Попробуйте ещё раз.';
         button.disabled=false;button.onclick=()=>location.reload();button.querySelector('span').textContent='Повторить';
         document.getElementById('sound').hidden=true;
         document.getElementById('fullscreen').hidden=true;
-      });
+      }
     }
-    if(matchMedia('(pointer:coarse) and (hover:none)').matches){
-      document.getElementById('sound').hidden=true;
-      document.getElementById('fullscreen').hidden=true;
-      button.hidden=!document.getElementById('world').requestPointerLock;
-      button.disabled=false;button.onclick=boot;
-      button.querySelector('span').textContent='Загрузить арену';
-    }else boot();
   </script>
 </body>
 </html>
