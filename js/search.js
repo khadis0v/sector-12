@@ -1,3 +1,4 @@
+import {holdPost,watchAisle} from './squad.js';
 import {behindCover,engage,resetTactics} from './tactics.js';
 import {CFG,clamp} from './config.js';
 import {clear,fits} from './physics.js';
@@ -34,8 +35,10 @@ function route(bot,routes){
 
 export function search(bot,others,routes,turn=false){
   resetTactics(bot);
+  bot.post=null;
   bot.lastSeen=null;bot.memory=0;bot.tracking=false;bot.alert=null;
-  bot.destination=patrol(bot,others,routes.walls);
+  bot.watch=bot.duty==='guard'?watchAisle(bot,others,routes):null;
+  bot.destination=bot.watch?.peek??patrol(bot,others,routes.walls);
   bot.patrolTime=6+Math.random()*3;
   route(bot,routes);
   if(turn){
@@ -150,7 +153,7 @@ export function navigate(bot,others,routes,dt,eye,visible,reloading){
   const hiding=behindCover(bot,dt);
   if(!visible){
     bot.contactTime=bot.reloadSeen=0;
-    if(!hiding)bot.plan=null;
+    if(!hiding&&bot.plan?.kind!=='post')bot.plan=null;
   }
   if(visible){
     bot.alert=null;
@@ -158,7 +161,10 @@ export function navigate(bot,others,routes,dt,eye,visible,reloading){
     bot.lastSeen.x=eye.x;bot.lastSeen.z=eye.z;
     bot.memory=3;bot.tracking=true;
     if(!hiding){
-      engage(bot,others,routes,dt,eye,reloading);
+      if(bot.duty==='guard'){
+        bot.contactTime+=dt;
+        holdPost(bot,others,routes,eye,dt);
+      }else engage(bot,others,routes,dt,eye,reloading);
       if(bot.contactTime>=.19&&bot.contactTime-dt<.19)callPartner(bot,others);
     }
   }else if(hiding){
@@ -169,7 +175,10 @@ export function navigate(bot,others,routes,dt,eye,visible,reloading){
     if(!alert.anchor){
       bot.tracking=false;bot.lastSeen=null;bot.memory=0;
       alert.anchor=alert.focus;
-      bot.destination=responsePost(bot,others,routes.walls,alert.focus);
+      if(bot.duty==='guard'){
+        if(bot.post)bot.post.check=0;
+        holdPost(bot,others,routes,{...alert.focus,y:1.61},dt);
+      }else bot.destination=responsePost(bot,others,routes.walls,alert.focus);
       bot.repath=0;
     }
     alert.age+=dt;
@@ -178,15 +187,16 @@ export function navigate(bot,others,routes,dt,eye,visible,reloading){
     if(alert.ttl<=0)search(bot,others,routes);
   }else{
     if(bot.tracking||leavingCover){
-      bot.tracking=false;bot.repath=0;bot.destination=bot.lastSeen;
+      bot.tracking=false;bot.repath=0;bot.destination=bot.post?.peek??bot.lastSeen;
     }
     bot.patrolTime-=dt;bot.memory-=dt;
     const expired=bot.lastSeen?bot.memory<=0:bot.patrolTime<=0;
-    if(expired||dist(bot.pos,bot.destination)<.65)search(bot,others,routes);
+    if(expired||(!bot.post&&!bot.watch&&dist(bot.pos,bot.destination)<.65))search(bot,others,routes);
   }
   if(bot.repath<=0)route(bot,routes);
   if(bot.melee!=null)return;
-  const focus=bot.alert?.focus;
+  const watching=bot.watch&&dist(bot.pos,bot.watch.peek)<.6;
+  const focus=bot.alert?.focus??(bot.post?bot.lastSeen:watching&&bot.watch.look);
   const faceSound=focus&&clear(routes.walls,bot.source,{...focus,y:1.61});
   const target=visible||hiding?bot.lastSeen:faceSound?focus:bot.goal;
   turnTowards(bot,target,dt,visible);

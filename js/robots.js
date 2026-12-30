@@ -1,3 +1,4 @@
+import {assignSquad} from './squad.js';
 import {blockedByAlly} from './tactics.js';
 import {Radio} from './radio.js';
 import {observe} from './aim.js';
@@ -79,10 +80,11 @@ export class Robots{
     this.radio.reset(Boolean(g));
     this.wrecks.reset();this.list.length=0;
     for(const bot of this.pool){
-      bot.root.visible=false;bot.pending=null;bot.lastSpawn=null;
+      bot.root.visible=false;bot.pending=null;bot.lastSpawn=null;bot.duty=bot.post=null;
       this.phase(bot,0);
       if(g&&!this.spawn(g,bot))bot.pending=.2;
     }
+    this.attackCount=g?assignSquad(this.pool):0;
   }
   phase(bot,seconds){
     bot.ghost=seconds;
@@ -118,6 +120,7 @@ export class Robots{
   }
   resumeSearch(g,exposed){
     this.radio.reset();
+    this.attackCount=assignSquad(this.pool,this.attackCount);
     // If the whole perimeter is guarded, move only guards that compromise
     // the best shelter, during the black-out. Preserve their identity and HP.
     for(const bot of exposed){
@@ -211,11 +214,12 @@ export class Robots{
     // Keep stepping into the lane during the warning until both fit.
     const peeking=bot.warning>0&&!clear(this.walls,bot.source,g.player.camera.position,.38);
     const takingCover=bot.plan?.kind==='cover'||bot.plan?.kind==='peek';
+    const movingToPost=bot.plan?.kind==='post';
     // A teammate advancing towards the target can narrow a just-opened lane.
     // Finish the sidestep while aiming instead of resetting the warning in a loop.
     const clearingLane=bot.warning>0&&(bot.plan?.kind==='flank'||bot.plan?.kind==='strafe')&&
       blockedByAlly(bot,this.list,bot.source,g.player.camera.position,.38);
-    if((!bot.warning||peeking||takingCover||clearingLane)&&(!visible||dist>1.08)&&len>.01){
+    if((!bot.warning||peeking||takingCover||movingToPost||clearingLane)&&(!visible||dist>1.08)&&len>.01){
       const speed=takingCover?3.15:bot.plan?.kind==='press'?2.98:
         bot.plan?.kind==='flank'?2.7:visible?2.16:bot.alert?2.4:1.86;
       const stride=Math.min(len,speed*dt*bot.walkScale);
@@ -270,7 +274,7 @@ export class Robots{
         if(!player.hp)break;
         continue;
       }
-      if(!visible||blockedByAlly(bot,this.list,bot.source,eye,bot.warning?0:.18)){
+      if(!visible||bot.plan?.kind==='cover'||blockedByAlly(bot,this.list,bot.source,eye,bot.warning?0:.18)){
         // Keep moving until the lane opens, then start a fresh warning.
         disengage(bot);
       }else if(bot.warning>0){

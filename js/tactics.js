@@ -86,7 +86,7 @@ export function blockedByAlly(bot,others,from,to,margin=0){
 // and leave room for both current and reserved positions of teammates.
 function sidestep(bot,others,routes,eye,d,flank){
   const angle=Math.atan2(eye.x-bot.pos.x,eye.z-bot.pos.z);
-  const reach=bot.weapon.sample==='carbine'?10:closeGun(bot)?4:7;
+  const reach=bot.duty==='attack'?4:bot.weapon.sample==='carbine'?10:closeGun(bot)?4:7;
   const advance=Math.max(-1.6,Math.min(flank?3:1.8,d-reach));
   const size=flank?3.9:1.9;
   for(const scale of [1,.62,.34])for(const side of [bot.side,-bot.side]){
@@ -122,11 +122,12 @@ export function engage(bot,others,routes,dt,eye,reloading){
   if(!hit&&d<=2.2&&bot.repath>0&&plan?.kind==='press')return;
   const rank=priority(bot,eye);
   const first=!others.some(b=>{
-    if(b===bot||b.ghost>0||!b.tracking)return false;
+    if(b===bot||b.ghost>0||!b.tracking||b.duty==='guard')return false;
     const score=priority(b,eye);
     return score<rank||(score===rank&&b.id<bot.id);
   });
-  const push=first&&(opening||closeGun(bot)||d<3.6);
+  // Close the gap, then step off the firing line of the covering team.
+  const push=first&&(opening||(bot.duty==='attack'?d>4:closeGun(bot)||d<3.6));
   if(d>3.6&&!opening&&(hit||(!push&&bot.cool>.65&&bot.coverWait<=0&&Math.random()<.46))){
     if(takeCover(bot,others,routes,eye))return;
     bot.coverWait=1;
