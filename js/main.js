@@ -1,0 +1,228 @@
+import {FnInput} from './fn.js';
+import {Routes} from './navigation.js';
+import {placePlayer} from './spawn.js';
+import {Particles} from './particles.js';
+import { CFG } from './config.js';
+import { createView } from './view.js';
+import { Player } from './player.js';
+import { Weapon } from './weapon.js';
+import {Sound} from './audio.js';
+import { Effects } from './effects.js';
+import { UI } from './ui.js';
+import { Robots } from './robots.js';
+
+const gameplayKeys=['Space','KeyW','KeyS','KeyA','KeyD','ShiftLeft','ShiftRight','KeyR','KeyQ'];
+
+class Game{
+  constructor(){
+    this.canvas=document.getElementById('world');
+    this.view=createView(this.canvas);
+    this.sound=new Sound();
+    this.player=new Player(this.view.camera,this.view.obstacles);
+    this.weapon=new Weapon(this.view.materials,this.view.environment,this.view.scene);
+    this.effects=new Effects(this.view.scene,this.view.materials,this.view.flash);
+    this.fx=new Particles(this.view.scene,this.view.obstacles,this.sound);
+    this.enemies=new Robots(this.view,this.weapon.slots);
+    this.kills=0;this.deaths=0;
+    this.mode='menu';this.score=0;this.best=0;this.fps=0;
+    try{this.best=Math.max(0,Number(localStorage.getItem(CFG.recordKey))||0)}
+    catch{this.storageFailed=true}
+    this.ui=new UI(this);
+    this.ui.mode(this);
+    this.fn=new FnInput(this);
+    this.bind();
+    this.loop=this.loop.bind(this);
+  }
+  bind(){
+    const playing=()=>this.mode==='playing'&&!this.revive;
+    window.addEventListener('keydown',e=>{
+      if(e.code==='Escape'){this.pause();return}
+      if(!playing())return;
+      this.fn.keyboard(e);
+      if(/^(Digit|Numpad)[1234]$/.test(e.code)&&!e.metaKey&&!e.ctrlKey&&!e.altKey){
+        e.preventDefault();
+        if(!e.repeat)this.weapon.equip(Number(e.code.slice(-1)),this);
+        return;
+      }
+      if(!gameplayKeys.includes(e.code)&&(this.player.crouchKey==='Fn'||e.code!==this.player.crouchKey))return;
+      const modified=e.metaKey||e.altKey||e.ctrlKey;
+      if(!modified||document.fullscreenElement)e.preventDefault();
+      if(modified||e.repeat)return;
+      if(e.code==='KeyQ'){
+        this.weapon.equip(this.weapon.number===1?2:1,this);
+        return;
+      }
+      this.player.keys.add(e.code);
+      if(e.code==='Space')this.player.jumpQueued=true;
+      if(e.code==='KeyR')this.weapon.startReload(this);
+    });
+    window.addEventListener('keyup',e=>{this.player.keys.delete(e.code);this.fn.keyboard(e)});
+    document.addEventListener('mousemove',e=>{
+      if(playing())this.player.look(e.movementX,e.movementY);
+    });
+    document.addEventListener('mousedown',e=>{
+      if(!playing())return;
+      if(e.button===0){
+        // Handle each empty pull here, even if several clicks arrive between frames.
+        if(this.weapon.ammo===0||this.weapon.injection){
+          if(this.weapon.spec.reload)this.sound.play('empty');
+          return;
+        }
+        this.player.firing=true;this.player.trigger=true;
+      }
+      if(e.button===2){
+        e.preventDefault();
+        if(this.weapon.spec.zoom!=null)this.player.aiming=!this.player.aiming;
+      }
+    });
+    document.addEventListener('mouseup',e=>{
+      if(e.button===0)this.player.firing=false;
+    });
+    this.canvas.addEventListener('contextmenu',e=>e.preventDefault());
+    document.addEventListener('pointerlockchange',()=>{
+      if(document.pointerLockElement===this.canvas){
+        if(!this.pending||document.hidden||!document.hasFocus()){document.exitPointerLock();return}
+        this.pending=false;this.begin();
+      }else this.pause();
+    });
+    document.addEventListener('pointerlockerror',()=>this.denied());
+    document.addEventListener('fullscreenchange',()=>this.syncKeyboard());
+    window.addEventListener('pagehide',()=>this.pause());
+    window.addEventListener('blur',()=>this.pause());
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)this.pause()});
+    window.addEventListener('resize',()=>{
+      this.view.resize();
+      if(this.mode==='menu')this.view.menu();
+      else this.draw();
+    });
+  }
+  syncKeyboard(){
+    const keyboard=navigator.keyboard;
+    if(!keyboard?.lock||!keyboard.unlock)return;
+    const active=this.mode==='playing'&&document.fullscreenElement&&
+      document.pointerLockElement===this.canvas&&document.hasFocus()&&!document.hidden;
+    if(!active){
+      if(this.keyboardRequest){
+        this.keyboardRequest=null;
+        keyboard.unlock();
+      }
+      return;
+    }
+    if(this.keyboardRequest)return;
+    // Leave Escape and OS modifiers free. Permission denial must not block gameplay.
+    const codes=[...gameplayKeys];
+    if(this.player.crouchKey!=='Fn')codes.push(this.player.crouchKey);
+    const request=this.keyboardRequest={};
+    try{
+      keyboard.lock(codes).then(()=>{
+        if(!this.keyboardRequest)keyboard.unlock();
+      }).catch(()=>{
+        if(this.keyboardRequest===request)this.keyboardRequest=null;
+      });
+    }catch{this.keyboardRequest=null}
+  }
+  request(){
+    if(this.pending||this.mode==='playing'||document.hidden||!document.hasFocus())return;
+    if(!this.canvas.requestPointerLock){
+      this.ui.notice('Для игры откройте страницу в настольном браузере с мышью.');return;
+    }
+    this.pending=true;this.sound.unlock();
+    try{this.canvas.requestPointerLock()?.catch(()=>this.denied())}
+    catch{this.denied()}
+  }
+  denied(){
+    if(!this.pending)return;
+    this.pending=false;
+    this.ui.notice('Браузер не захватил мышь. Нажмите кнопку ещё раз и разрешите управление мышью.');
+  }
+  begin(){
+    if(this.mode==='playing')return;
+    if(this.mode!=='pause'){
+      this.sound.clear();this.score=0;this.time=0;this.acc=0;
+      this.revive=0;this.shield=0;this.deaths=0;this.kills=0;
+      document.getElementById('feed').replaceChildren();
+      this.weapon.reset();this.effects.reset();this.fx.reset();this.view.dust.value=0;
+      if(this.mode==='over'){
+        this.view.shuffleCargo();
+        this.enemies.routes=new Routes(this.view.obstacles);
+      }
+      placePlayer(this.player,[]);
+      this.view.camera.fov=65;this.view.camera.updateProjectionMatrix();
+      this.enemies.reset(this);
+    }
+    this.mode='playing';this.last=0;this.frames=0;this.elapsed=0;this.fps=0;
+    this.fn.connect();this.syncKeyboard();this.ui.mode(this);
+    this.frame=requestAnimationFrame(this.loop);
+  }
+  pause(){
+    this.player.release();this.pending=false;
+    if(this.mode==='playing')this.stop('pause');
+  }
+  stop(mode){
+    cancelAnimationFrame(this.frame);this.fn.disconnect();this.mode=mode;this.player.release();
+    this.syncKeyboard();
+    if(mode==='over'){
+      this.saveBest();
+      this.ui.ranking.finish(this.score);
+    }
+    if(document.pointerLockElement===this.canvas)document.exitPointerLock();
+    this.sound.pause();this.ui.mode(this);
+  }
+  saveBest(){
+    this.best=Math.max(this.score,this.best);
+    try{localStorage.setItem(CFG.recordKey,String(this.best))}catch{this.storageFailed=true}
+  }
+  respawn(){
+    const previous=this.player.feet.clone();
+    const exposed=placePlayer(this.player,this.enemies.list,previous);
+    this.weapon.reset(this.weapon.index);
+    this.view.camera.fov=65;this.view.camera.updateProjectionMatrix();
+    this.revive=0;this.shield=CFG.protection;this.fn.connect();
+    this.enemies.resumeSearch(this,exposed);
+  }
+  step(dt){
+    if(this.mode!=='playing')return;
+    this.time+=dt;this.view.dust.value=this.time;
+    this.effects.tick(dt);this.fx.tick(dt);
+    if(this.revive>0){
+      this.weapon.grenade.tick(dt,this);
+      this.revive-=dt;this.enemies.wrecks.tick(dt);
+      this.player.fallView(this.revive);
+      if(this.revive<1e-8)this.respawn();
+      return;
+    }
+    this.shield=Math.max(0,this.shield-dt);
+    this.player.tick(dt,this.weapon.reload>0,this.weapon.spec.zoom,this.enemies.list);
+    this.weapon.tick(dt,this);this.enemies.tick(dt,this);
+    if(this.score>this.best)this.saveBest();
+    if(this.player.hp<=0){
+      this.deaths++;
+      this.player.zoom=0;this.weapon.flash=0;this.weapon.cancelReload();
+      this.weapon.injection=null;
+      if(this.deaths>=CFG.lives){this.stop('over');return}
+      this.player.startFall();
+      this.revive=CFG.respawn;this.fn.disconnect();this.player.release();
+    }
+  }
+  advance(delta){
+    this.acc+=Math.max(0,Math.min(CFG.maxFrame,delta));
+    while(this.acc+1e-10>=CFG.step&&this.mode==='playing'){
+      this.acc-=CFG.step;this.step(CFG.step);
+    }
+  }
+  loop(now){
+    if(this.mode!=='playing')return;
+    if(document.hidden||!document.hasFocus()){this.pause();return}
+    const delta=this.last?(now-this.last)/1000:0;
+    this.last=now;this.elapsed+=delta;this.frames++;
+    if(this.elapsed>=1){this.fps=Math.round(this.frames/this.elapsed);this.frames=0;this.elapsed=0}
+    this.advance(delta);
+    this.draw(delta);
+    if(this.mode==='playing')this.frame=requestAnimationFrame(this.loop);
+  }
+  draw(delta){
+    this.fx.upload(this.view.camera);
+    this.view.draw(Math.min(delta||0,CFG.maxFrame),delta===undefined||!delta);if(!this.revive)this.weapon.draw(this.view,this.player);this.ui.render(this);
+  }
+}
+export const game=new Game();

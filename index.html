@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Сектор 12 | Бой на ночном складе</title>
+  <meta name="description" content="Сектор 12 — браузерный 3D-шутер от первого лица для компьютера. Сразитесь с пятью роботами на ночном складе и побейте свой рекорд.">
+  <meta property="og:image" content="images/sector12.jpg">
+  <meta property="og:title" content="Сектор 12">
+  <meta property="og:description" content="Три жизни против пяти роботов. Наберите больше очков и попадите в топ-6.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
+  </script>
+</head>
+<body data-mode="menu">
+  <svg width="0" height="0" class="icons" aria-hidden="true">
+    <symbol id="cup" viewBox="0 0 24 24"><path d="M6 3H18V9C18 18 6 18 6 9ZM6 5H2V7Q2 12 7 12M18 5H22V7Q22 12 17 12M12 16V20M7 21H17"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M9 4H4V9M15 4H20V9M4 15V20H9M20 15V20H15"/></symbol>
+    <symbol id="contract" viewBox="0 0 24 24"><path d="M4 9H9V4M15 4V9H20M4 15H9V20M15 20V15H20"/></symbol>
+    <symbol id="audio" viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3ZM16 8Q20 12 16 16M19 5Q26 12 19 19"/></symbol>
+    <symbol id="silent" viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3ZM16 9L22 15M22 9L16 15"/></symbol>
+    <symbol id="pin" viewBox="0 0 24 24"><path d="M20 10Q20 15 12 22Q4 15 4 10A8 8 0 1 1 20 10Z"/><circle cx="12" cy="10" r="2.6"/></symbol>
+    <symbol id="mouse" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6V10"/></symbol>
+    <symbol id="fire" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path fill="currentColor" d="M5 10V9Q5 2 12 2V10Z"/></symbol>
+    <symbol id="zoom" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path fill="currentColor" d="M19 10V9Q19 2 12 2V10Z"/></symbol>
+    <symbol id="again" viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 1.5 6M4 4V11H11"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M5 2L22 12 5 22Z"/></symbol>
+  </svg>
+  <canvas id="world" aria-label="Трёхмерная арена ночного склада"></canvas>
+  <!-- nurtech-check-disable split-hero: Полноэкранный вид из игры. Пока WebGL запускается, показываем кадр из того же ракурса. -->
+  <picture id="poster" aria-hidden="true">
+    <source media="(max-aspect-ratio: 2/3)" srcset="images/tall.jpg">
+    <source media="(max-aspect-ratio: 5/4)" srcset="images/square.jpg">
+    <img alt="" src="images/wide.jpg" width="1600" height="940" fetchpriority="high">
+  </picture>
+  <main id="menu">
+    <header>
+      <div class="brand"><img alt="" src="favicon.svg" width="64" height="64" fetchpriority="high">Бой на складе</div>
+      <div class="options">
+        <a class="best" href="#ranking" title="Показать топ-6"><svg><use href="#cup"/></svg><span id="record-label"><span class="personal">Личный </span>рекорд</span><bdi id="record-player" hidden></bdi> <b id="best">0</b></a>
+        <button id="sound" aria-label="Выключить звук" title="Выключить звук"><svg><use href="#audio"/></svg></button>
+        <button id="fullscreen" aria-label="На весь экран" title="На весь экран"><svg><use href="#expand"/></svg></button>
+      </div>
+    </header>
+    <section class="intro">
+      <h1 aria-label="Сектор 12"><svg class="title" viewBox="0 0 694 106" aria-hidden="true">
+        <defs>
+          <filter id="wear" x="0" y="0" width="100%" height="100%">
+            <feTurbulence type="fractalNoise" baseFrequency=".39" numOctaves="3" seed="12"/>
+            <feColorMatrix values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 9 0 0 0 -1.96"/>
+            <feComposite in2="SourceGraphic" operator="in"/>
+          </filter>
+        </defs>
+        <g fill-rule="evenodd" transform="translate(18 1) skewX(-9)" filter="url(#wear)">
+          <path d="M15 0H63L77 14V35H52V22H26V82H52V68H77V90L63 104H15L0 89V15Z"/>
+          <path d="M88 0H157V22H115V41H152V62H115V82H157V104H88Z"/>
+          <path d="M168 0H194V40H204L224 0H253L226 50L254 104H224L204 63H194V104H168Z"/>
+          <path d="M257 0H333V23H308V104H282V23H257Z"/>
+          <path d="M357 0H407L421 14V90L407 104H357L342 89V15ZM369 22V82H394V22Z"/>
+          <path d="M433 0H496L510 14V55L496 69H459V104H433ZM459 22V47H484V22Z"/>
+          <path d="M544 13L567 0H587V104H561V29L544 37Z"/>
+          <path d="M600 14L614 0H660L674 14V48L626 77V82H674V104H599V66L648 36V22H625V34H600Z"/>
+        </g>
+      </svg><span id="state" hidden></span></h1>
+      <p id="subtitle">Три жизни против пяти роботов. За каждого по 100 очков.</p>
+      <form id="score-form" hidden>
+        <label for="nickname">Имя в рейтинге</label>
+        <div>
+          <input id="nickname" name="nickname" type="text" maxlength="16" required
+            autocomplete="nickname" spellcheck="false" aria-describedby="score-hint">
+          <button type="submit">Сохранить</button>
+        </div>
+        <p id="score-hint" role="status"></p>
+      </form>
+      <div id="loadout" role="group" aria-label="Основное оружие" hidden>
+        <button type="button" aria-pressed="true" aria-label="Винтовка">
+          <svg viewBox="0 0 124 38" aria-hidden="true"><path d="M4 13H21L25 16H31V10H58V12H81V10H86V15H106V13H118V19H106V17H86V21H62L67 33L57 36L52 22H46L44 27H39L36 35H29L33 22H25L7 29H4ZM37 19L39 25H43L45 19Z" fill-rule="evenodd"/><path d="M35 3H43V5H57V3H62V9H35Z"/></svg>
+          <span>Винтовка</span>
+        </button>
+        <button type="button" aria-pressed="false" aria-label="Снайперская винтовка">
+          <svg viewBox="0 0 124 38" aria-hidden="true"><path d="M2 14H23L26 17H31V12H63V14H80V16H109V14H122V20H109V18H81V21H71L84 30H78L64 22H54V29H45V22H36L31 32H24L27 23L2 30ZM29 3H38V5H52V3L60 2V10L52 9H42V12H35V9H29Z"/></svg>
+          <span>Снайперская</span>
+        </button>
+        <button type="button" aria-pressed="false" aria-label="Пистолет-пулемёт">
+          <svg viewBox="0 0 124 38" aria-hidden="true"><path fill-rule="evenodd" d="M10 8H48V4H53V2H56L58 4H94V3H98V5H102L105 8H112V14H105L103 16H99L103 26L95 28L91 16H89L86 21H77L76 26H75V37H67V26H65L67 16H49V13H22L18 16L15 27H9ZM78 15V19H85L87 15H83V18H81V15ZM52 9V12H64V9Z"/></svg>
+          <span>ПП</span>
+        </button>
+        <button type="button" aria-pressed="false" aria-label="Дробовик">
+          <svg viewBox="0 0 124 38" aria-hidden="true"><path d="M3 16H26L31 12H114V10H120V17H92V20H109V23H92V25H59V22H53L51 31H39L40 23H32L24 25L4 33ZM63 20V23H66V20ZM72 20V23H75V20ZM81 20V23H84V20Z" fill-rule="evenodd"/></svg>
+          <span>Дробовик</span>
+        </button>
+      </div>
+      <p class="desktop-hint">Для игры нужны мышь и клавиатура.</p>
+      <button id="start" disabled><svg><use href="#play"/></svg><span>Загрузка</span>
+        <svg class="stripes" viewBox="0 0 52 64" preserveAspectRatio="none" aria-hidden="true"><path d="M-2 64L28 0M10 64L40 0M22 64L52 0M34 64L64 0"/></svg>
+      </button>
+      <button id="finish" hidden>Завершить игру</button>
+      <p id="notice" role="status"></p>
+      <div class="controls">
+        <h2>Управление</h2>
+        <div class="sensitivity">
+          <label for="sensitivity">Чувствительность мыши</label>
+          <input id="sensitivity" type="range" min="0" max="125" step="1" value="100" disabled>
+          <b id="sensitivityValue" aria-hidden="true">100%</b>
+          <button type="button" id="resetSensitivity" aria-label="Сбросить чувствительность мыши до 100%" title="Вернуть 100%" disabled>
+            <svg aria-hidden="true"><use href="#again"/></svg>
+          </button>
+        </div>
+        <dl>
+          <div><dt class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Движение</dd></div>
+          <div><dt><svg><use href="#mouse"/></svg></dt><dd>Обзор</dd></div>
+          <div><dt><kbd>Shift</kbd></dt><dd>Бег</dd></div>
+          <div><dt><svg><use href="#fire"/></svg><kbd>ЛКМ</kbd></dt><dd>Огонь</dd></div>
+          <div><dt><kbd>Пробел</kbd></dt><dd>Прыжок</dd></div>
+          <div><dt><kbd>R</kbd></dt><dd>Перезарядка</dd></div>
+          <div>
+            <dt>
+              <select id="crouchKey" aria-label="Клавиша приседания" disabled>
+                <option value="KeyC">C</option>
+                <option value="KeyX">X</option>
+                <option value="KeyZ">Z</option>
+                <option value="KeyV">V</option>
+                <option value="KeyF">F</option>
+                <option value="Fn">Fn</option>
+              </select>
+            </dt>
+            <dd><label for="crouchKey">Присесть</label></dd>
+          </div>
+          <div><dt><svg><use href="#zoom"/></svg><kbd>ПКМ</kbd></dt><dd id="aim-hint">Прицел по клику</dd></div>
+          <div><dt><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd></dt><dd>Снаряжение</dd></div>
+          <div><dt><kbd>Esc</kbd></dt><dd>Пауза</dd></div>
+          <div><dt><kbd>Q</kbd></dt><dd>Основное ↔ пистолет</dd></div>
+        </dl>
+      </div>
+    </section>
+    <aside id="ranking" aria-labelledby="rank-title" tabindex="-1">
+      <div class="rank-heading"><h2 id="rank-title">Топ-6 игроков</h2><span>Очки</span></div>
+      <ol id="leaders"></ol>
+      <p id="rank-status" role="status">Загружаем рекорды…</p>
+    </aside>
+    <footer><svg><use href="#pin"/></svg>Ночной склад</footer>
+  </main>
+  <aside id="hud" hidden>
+    <div id="scope" hidden>
+      <svg viewBox="-200 -200 400 400">
+        <path d="M-200 0H-6M6 0H200M0 -200V-6M0 6V200M-45 -4V4M-24 -3V3M45 -4V4M24 -3V3M-4 45H4M-3 24H3M-4 -45H4M-3 -24H3"/>
+        <path stroke-width="4" d="M-200 0H-89M89 0H200M0 89V200"/>
+        <circle cx="0" cy="0" r="1.5" fill="#ff503c" stroke="none"/>
+      </svg>
+    </div>
+    <div id="hurt" aria-hidden="true" hidden>
+      <svg viewBox="-100 -100 200 200">
+        <g>
+          <path d="M-39 -76Q-23 -86 -8 -88L0 -97L8 -88Q23 -86 39 -76Q0 -86 -39 -76Z"/>
+          <path d="M-28 -81Q-17 -86 -7 -86L0 -94L7 -86Q17 -86 28 -81"/>
+        </g>
+      </svg>
+    </div>
+    <div id="stance" hidden>Присед</div>
+    <div id="stats">Убито <b id="kills">0</b><i></i>Жизни <b id="lives">3</b><i></i>Счёт <b id="score">0</b></div>
+    <div id="cross"><i></i></div><div id="hit"></div>
+    <div id="health"><svg viewBox="0 0 24 24"><path d="M8 1H16V8H23V16H16V23H8V16H1V8H8Z"/></svg><b>100</b><meter min="0" max="100" value="100"></meter></div>
+    <div id="equipment"><span><kbd>1</kbd><span id="primary-name">Винтовка</span></span><span><kbd>2</kbd>Пистолет</span><span><kbd>3</kbd>Шприц</span><span><kbd>4</kbd>Граната</span></div>
+    <div id="ammo"><b>30</b><span>/ 30</span><svg viewBox="0 0 21 24" aria-hidden="true"><path d="M0 24V5L2.5 0 5 5V24ZM8 24V5L10.5 0 13 5V24ZM16 24V5L18.5 0 21 5V24Z"/></svg></div>
+    <div id="prompt"></div>
+    <div id="revive" hidden></div><div id="shield" hidden></div>
+    <div id="feed" role="log" aria-label="История боя"></div>
+    <output id="fps" hidden></output>
+  </aside>
+  <script type="module">
+    import {ranking} from './js/ranking.js';
+    ranking.show('menu');
+    const button=document.getElementById('start');
+    function boot(){
+      button.disabled=true;
+      button.querySelector('span').textContent='Загрузка';
+      document.getElementById('sound').hidden=false;
+      document.getElementById('fullscreen').hidden=false;
+      import('./js/main.js').then(()=>{
+        document.getElementById('poster').hidden=true;
+      }).catch(error=>{
+      console.error(error);
+      document.getElementById('notice').textContent=location.protocol==='file:'?'Запустите локальный сервер по инструкции в README.md.':'Не удалось открыть арену. Проверьте подключение к интернету и поддержку WebGL 2.';
+        button.disabled=false;button.onclick=()=>location.reload();button.querySelector('span').textContent='Повторить';
+        document.getElementById('sound').hidden=true;
+        document.getElementById('fullscreen').hidden=true;
+      });
+    }
+    if(matchMedia('(pointer:coarse) and (hover:none)').matches){
+      document.getElementById('sound').hidden=true;
+      document.getElementById('fullscreen').hidden=true;
+      button.hidden=!document.getElementById('world').requestPointerLock;
+      button.disabled=false;button.onclick=boot;
+      button.querySelector('span').textContent='Загрузить арену';
+      try{document.getElementById('best').textContent=Number(localStorage.getItem('sector12.best.v1'))||0}catch{}
+    }else boot();
+  </script>
+</body>
+</html>

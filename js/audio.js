@@ -1,0 +1,149 @@
+// Separate dry reports, a short stereo room response and independent collision transients.
+const rnd=(lo,hi)=>lo+Math.random()*(hi-lo);
+export class Sound {
+  enabled=true;
+  constructor(){
+    this.samples={};
+    this.sampleData=['rifle','carbine','precision','compact','sidearm','sidearm-reload','pump','radio'].map(name=>({
+      name,data:fetch(new URL('../audio/'+name+(name==='radio'?'.mp3':'.wav'),import.meta.url))
+        .then(resp=>resp.ok?resp.arrayBuffer():null).catch(()=>null)
+    }));
+    this.voices=new Set();
+  }
+  unlock(){
+    if(!this.enabled||!window.AudioContext)return;
+    try{
+      if(!this.ctx){
+        const c=this.ctx=new AudioContext({latencyHint:'interactive'});
+        this.master=c.createGain();this.master.gain.value=.67;
+        const limiter=c.createDynamicsCompressor();
+        limiter.threshold.value=-12;limiter.ratio.value=5;limiter.attack.value=.002;limiter.release.value=.15;
+        this.master.connect(limiter).connect(c.destination);
+        const delay=c.createDelay(.3);delay.delayTime.value=.083;
+        const echo=c.createGain();echo.gain.value=.18;
+        const damp=c.createBiquadFilter();damp.frequency.value=2650;
+        this.master.connect(delay).connect(damp).connect(echo).connect(limiter);
+        echo.connect(delay);
+        this.noise=c.createBuffer(1,c.sampleRate*.45,c.sampleRate);
+        const data=this.noise.getChannelData(0);
+        for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
+        for(const {name,data} of this.sampleData){
+          data.then(bytes=>bytes?c.decodeAudioData(bytes):null)
+            .then(buf=>{this.samples[name]=buf}).catch(()=>{});
+        }
+      }
+      this.ctx.resume().catch(()=>{});
+    }catch{this.enabled=false}
+  }
+  // These stereo clips already contain their attack and decay. The synth envelope
+  // would mute the wall reflections and the last two stages of the reload.
+  playClip(buffer,level,rate,offset=0,duration=buffer.duration){
+    if(this.voices.size>=48)return;
+    const c=this.ctx,src=c.createBufferSource(),gain=c.createGain();
+    src.buffer=buffer;src.playbackRate.value=rate;
+    gain.gain.value=level;
+    src.connect(gain).connect(this.master);
+    this.voices.add(src);
+    src.onended=()=>{this.voices.delete(src);src.disconnect();gain.disconnect()};
+    src.start(0,offset,duration);
+    return ()=>{
+      if(!this.voices.has(src))return;
+      const now=c.currentTime;
+      gain.gain.setValueAtTime(level,now);
+      gain.gain.linearRampToValueAtTime(0,now+.006);
+      src.stop(now+.006);
+    };
+  }
+  play(type,pan=0,volume=1,sampleName="rifle"){
+    const c=this.ctx;
+    if(!this.enabled||!c||c.state!=='running')return;
+    if(type==='shot'&&sampleName==='pump'&&this.samples.pump){
+      // The two pump stops are baked at 0.48 and 0.69 s of the 0.90 s cycle.
+      return this.playClip(this.samples.pump,volume*.34,1);
+    }
+    if(sampleName==='sidearm'){
+      const clip=this.samples[type==='reload'?'sidearm-reload':'sidearm'];
+      // Match the single-shot loudness between the carbine and the scoped rifle.
+      if(clip&&type==='shot')return this.playClip(clip,volume*.23,rnd(.988,1.012));
+      if(clip&&type==='reload')return this.playClip(clip,volume*.52,1);
+    }
+    const time=c.currentTime;
+    const layer=(buffer,hz,endHz,level,life,delay=0,filter='lowpass',q=.75,stereo=pan)=>{
+      if(this.voices.size>=48)return;
+      const n=c.createBufferSource(),f=c.createBiquadFilter(),v=c.createGain(),p=c.createStereoPanner();
+      const start=time+delay;
+      n.buffer=buffer;n.playbackRate.value=rnd(.975,1.025)*(type==='bot'?.88:1);
+      f.type=filter;f.Q.value=q;
+      f.frequency.setValueAtTime(hz,start);f.frequency.exponentialRampToValueAtTime(endHz,start+life);
+      v.gain.setValueAtTime(volume*level,start);
+      v.gain.exponentialRampToValueAtTime(.0001,start+life);
+      p.pan.value=stereo;
+      if(type==='bot'&&filter==='bandpass')p.pan.linearRampToValueAtTime(-stereo,start+life*.84);
+      n.connect(f).connect(v).connect(p).connect(this.master);
+      this.voices.add(n);n.onended=()=>{this.voices.delete(n);n.disconnect();f.disconnect();v.disconnect();p.disconnect()};
+      n.start(start);n.stop(start+life);
+    };
+    if(type==='shot'||type==='bot'){
+      const clip=this.samples[sampleName]||this.samples.rifle;
+      const level=type==='bot'&&sampleName==='sidearm'?.27:type==='bot'&&sampleName==='pump'?.42:1.28;
+      if(clip)layer(clip,type==='shot'?16400:7100,4850,level,clip.duration);
+      const heavy=sampleName==='precision'||sampleName==='pump';
+      layer(this.noise,heavy?500:810,89,clip?(heavy?.72:.32):.94,heavy?.36:.18);
+      layer(this.noise,6320,510,clip?.12:.31,.06);
+      if(type==='bot')layer(this.noise,5230,432,.15,.152,.013,'bandpass',6,pan||.46);
+      else layer(this.noise,4200,1650,.066,.06,.062,'bandpass',3);
+      return;
+    }
+    if(type==='empty'){
+      // Sharp trigger snap followed by the lower, metallic stop.
+      layer(this.noise,6200,2200,.47,.026);
+      layer(this.noise,2650,1370,.66,.052,.008,'bandpass',4);
+      layer(this.noise,1050,530,.73,.078,.01,'bandpass',2.4);
+      return;
+    }
+    if(type==='inject'){
+      layer(this.noise,3400,780,.42,.056);
+      layer(this.noise,5100,1600,.19,.41,.026,'bandpass',1.8);
+      return;
+    }
+    if(type==='splash'){
+      layer(this.noise,930,160,.86,.27);
+      layer(this.noise,3800,760,.38,.4,.014,'bandpass',1.2);
+      for(let i=0;i<5;i++)layer(this.noise,rnd(700,1600),3400,.26,.09,.028*i,'bandpass',9);
+      return;
+    }
+    if(type==='discharge'){
+      for(let i=0;i<6;i++)layer(this.noise,7900,540,.43,.075,i*.042,'bandpass',2.4);
+      layer(this.noise,1950,170,.68,.39,.01,'bandpass',4);
+      return;
+    }
+    if(type==='servo'){
+      layer(this.noise,640,2780,.72,.39,0,'bandpass',6);
+      layer(this.noise,5500,1370,.26,.12,.04);
+      layer(this.noise,2260,880,.53,.2,.24,'bandpass',8);
+      return;
+    }
+    if(type==='slam'){
+      layer(this.noise,835,78,2.1,.42);
+      layer(this.noise,3900,475,.7,.21,0,'bandpass',2);
+      layer(this.noise,1830,130,.83,.3,.04);
+      return;
+    }
+    const parameters={
+      swing:[440,3600,.32,.21],reload:[4550,1480,.21,.091],impact:[7850,1460,.28,.117],down:[1750,122,.53,.42],
+      hurt:[386,90,.39,.2],metal:[8780,2052,.22,.187],wood:[2010,220,.31,.16],
+      concrete:[4790,912,.19,.139],brass:[7600,3900,.083,.111]
+    };
+    const [a,b,gain,len]=parameters[type];
+    layer(this.noise,a,b,gain,len);
+    if(type==='metal'||type==='brass'||type==='impact'){
+      layer(this.noise,a*.72,b*.87,gain*.95,len*1.6,.005,'bandpass',14);
+    }
+    if(type==='reload')layer(this.noise,2120,532,.16,.135,.11);
+  }
+  pause(){
+    if(!this.enabled)this.clear();
+    this.ctx?.suspend().catch(()=>{});
+  }
+  clear(){for(const src of this.voices)src.stop();this.voices.clear()}
+}
