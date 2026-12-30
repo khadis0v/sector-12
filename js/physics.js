@@ -57,12 +57,12 @@ export function clear(walls,a,b,pad=0){
 }
 // Only player gunfire supplies a collector. Sight, melee and enemy rays still
 // treat crates as solid. A stack shares one collider but contains separate boxes.
-export function trace(walls,p,d,woodHits=null){
-  const h=CFG.half;
+export function trace(walls,p,d,woodHits=null,radius=0){
+  const h=CFG.half-radius;
   let dist=Math.min(d.x?(Math.sign(d.x)*h-p.x)/d.x:Infinity,
-    d.z?(Math.sign(d.z)*h-p.z)/d.z:Infinity,d.y?((d.y>0?12:0)-p.y)/d.y:Infinity);
+    d.z?(Math.sign(d.z)*h-p.z)/d.z:Infinity,d.y?((d.y>0?12-radius:radius)-p.y)/d.y:Infinity);
   for(const o of walls){
-    const near=rayBox(p,d,o.l,o.r,o.b,o.t,o.h);
+    const near=rayBox(p,d,o.l-radius,o.r+radius,o.b-radius,o.t+radius,o.h+radius);
     if(near>=dist)continue;
     if(!woodHits||o.material!=='wood'){
       dist=near;

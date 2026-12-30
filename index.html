@@ -3,11 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Сектор 12 | Бой на ночном складе</title>
-  <meta name="description" content="Сектор 12 — браузерный 3D-шутер от первого лица для компьютера. Сразитесь с пятью роботами на ночном складе и побейте свой рекорд.">
-  <meta property="og:image" content="images/sector12.jpg">
-  <meta property="og:title" content="Сектор 12">
+  <title>Anthropic 2033 | Бой на ночном складе</title>
+  <meta name="description" content="Anthropic 2033 — браузерный 3D-шутер от первого лица для компьютера. Сразитесь с пятью роботами на ночном складе и побейте свой рекорд.">
+  <meta property="og:image" content="https://khadis0v.github.io/sector-12/images/anthropic-2033.jpg">
+  <meta property="og:title" content="Anthropic 2033">
   <meta property="og:description" content="Три жизни против пяти роботов. Наберите больше очков и возглавьте рейтинг.">
+  <link rel="canonical" href="https://khadis0v.github.io/sector-12/">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
   <script type="importmap">
@@ -48,23 +49,30 @@
       </div>
     </header>
     <section class="intro">
-      <h1 aria-label="Сектор 12"><svg class="title" viewBox="0 0 694 106" aria-hidden="true">
+      <h1 aria-label="Anthropic 2033"><svg class="title" viewBox="0 0 1018 106" aria-hidden="true">
         <defs>
           <filter id="wear" x="0" y="0" width="100%" height="100%">
             <feTurbulence type="fractalNoise" baseFrequency=".39" numOctaves="3" seed="12"/>
-            <feColorMatrix values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 9 0 0 0 -1.96"/>
-            <feComposite in2="SourceGraphic" operator="in"/>
+            <feColorMatrix result="grain" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 9 0 0 0 -1.96"/>
+            <feComposite in="SourceGraphic" in2="grain" operator="in"/>
           </filter>
         </defs>
         <g fill-rule="evenodd" transform="translate(18 1) skewX(-9)" filter="url(#wear)">
-          <path d="M15 0H63L77 14V35H52V22H26V82H52V68H77V90L63 104H15L0 89V15Z"/>
-          <path d="M88 0H157V22H115V41H152V62H115V82H157V104H88Z"/>
-          <path d="M168 0H194V40H204L224 0H253L226 50L254 104H224L204 63H194V104H168Z"/>
-          <path d="M257 0H333V23H308V104H282V23H257Z"/>
-          <path d="M357 0H407L421 14V90L407 104H357L342 89V15ZM369 22V82H394V22Z"/>
-          <path d="M433 0H496L510 14V55L496 69H459V104H433ZM459 22V47H484V22Z"/>
-          <path d="M544 13L567 0H587V104H561V29L544 37Z"/>
-          <path d="M600 14L614 0H660L674 14V48L626 77V82H674V104H599V66L648 36V22H625V34H600Z"/>
+          <path d="M0 104 18 0H55L73 104H49L46 84H26L23 104ZM29 64H43L36 19Z"/>
+          <path d="M81 104V0H105L129 55V0H151V104H128L103 48V104Z"/>
+          <path d="M159 0H227V22H205V104H181V22H159Z"/>
+          <path d="M235 0H259V40H281V0H305V104H281V62H259V104H235Z"/>
+          <path d="M316 0H372L385 13V54L373 66L389 104H363L349 69H340V104H316ZM340 21V48H361V21Z"/>
+          <path d="M409 0H451L465 14V90L451 104H409L395 90V14ZM419 22V82H441V22Z"/>
+          <path d="M476 0H531L544 13V57L531 70H500V104H476ZM500 21V49H520V21Z"/>
+          <path d="M553 0H577V104H553Z"/>
+          <path d="M602 0H644L658 14V36H634V22H612V82H634V68H658V90L644 104H602L588 90V14Z"/>
+          <g fill="var(--accent)">
+            <path d="M690 14 704 0H746L759 13V49L714 78V83H759V104H690V66L735 37V21H714V34H690Z"/>
+            <path d="M783 0H825L839 14V90L825 104H783L769 90V14ZM793 22V82H815V22Z"/>
+            <path id="digit-three" d="M849 14 863 0H905L918 13V42L908 52L918 62V91L905 104H863L849 90V71H873V83H894V62H873V42H894V21H873V33H849Z"/>
+            <use href="#digit-three" x="79"/>
+          </g>
         </g>
       </svg><span id="state" hidden></span></h1>
       <p id="subtitle">Три жизни против пяти роботов.</p>
@@ -177,6 +185,12 @@
     <div id="stance" hidden>Присед</div>
     <div id="stats">Убито <b id="kills">0</b><i></i>Жизни <b id="lives">3</b><i></i>Счёт <b id="score">0</b></div>
     <div id="cross"><i></i></div><div id="hit"></div>
+    <div id="elimination" hidden aria-hidden="true">
+      <svg viewBox="0 0 32 32"><use href="#skull" x="4" y="4" width="24" height="24"/>
+        <path d="M16 1v7m-2 2h4m-2-2v4M1 15h5m20 0h5M16 25v5"/>
+      </svg>
+      <span></span><b></b>
+    </div>
     <div id="health"><svg viewBox="0 0 24 24"><path d="M8 1H16V8H23V16H16V23H8V16H1V8H8Z"/></svg><b>100</b><meter min="0" max="100" value="100"></meter></div>
     <div id="equipment"><span><kbd>1</kbd><span id="primary-name">Винтовка</span></span><span><kbd>2</kbd>Пистолет</span><span><kbd>3</kbd>Шприц</span><span><kbd>4</kbd>Граната</span></div>
     <div id="ammo"><b>30</b><span>/ 30</span><svg viewBox="0 0 21 24" aria-hidden="true"><path d="M0 24V5L2.5 0 5 5V24ZM8 24V5L10.5 0 13 5V24ZM16 24V5L18.5 0 21 5V24Z"/></svg></div>

@@ -15,6 +15,7 @@ export class UI{
     const arc=this.damageRing.querySelector('g');
     this.damageArcs=Array.from({length:CFG.botCount},(_,i)=>
       i?arc.parentNode.appendChild(arc.cloneNode(true)):arc);
+    this.gameTitle=document.querySelector('h1').getAttribute('aria-label');
     this.briefing=$('subtitle').textContent;
     const choices=Array.from($('loadout').querySelectorAll('button'));
     const choose=index=>{
@@ -98,7 +99,32 @@ export class UI{
     reset.onclick=()=>{slider.value=slider.defaultValue;apply();save();slider.focus()};
     apply();
   }
+  confirmKill(time,head,amount){
+    // All victims of one discharge are scored on the same simulation step.
+    if(this.confirmation?.time!==time)this.confirmation={time,count:0,points:0,head:false};
+    const result=this.confirmation,marker=$('elimination');
+    result.points+=amount;
+    result.count++;
+    result.head||=head;
+    result.duration=result.head||result.count>1?1.12:.84;
+    marker.classList.toggle('headshot',result.head);
+    const label=result.head?'В голову':'';
+    text(marker.querySelector('span'),label+(result.count>1?' ×'+result.count:''));
+    text(marker.querySelector('b'),'+'+result.points);
+  }
+  drawConfirmation(g){
+    if(!this.confirmation)return;
+    const {time,duration}=this.confirmation,age=g.time-time,marker=$('elimination');
+    if(!g.kills||g.player.hp<=0||age<0||age>=duration){
+      marker.hidden=true;
+      this.confirmation=null;
+      return;
+    }
+    marker.hidden=false;
+    marker.style.opacity=Math.min(1,(duration-age)/.23);
+  }
   record(time,id,head,amount,action=''){
+    if(amount>0)this.confirmKill(time,head,amount);
     const row=document.createElement('div'),target=document.createElement('span');
     const robot='Робот '+String(id).padStart(2,'0');
     row.className=amount>0?'outgoing':'incoming';
@@ -135,7 +161,7 @@ export class UI{
     if(running){this.render(g);return}
     this.aimHint(paused?g.weapon.spec:g.weapon.slots[g.weapon.primary].spec);
     document.querySelector('.title').toggleAttribute('hidden',!start);
-    document.querySelector('h1').setAttribute('aria-label',start?'Сектор 12':paused?'Пауза':'Игра окончена');
+    document.querySelector('h1').setAttribute('aria-label',start?this.gameTitle:paused?'Пауза':'Игра окончена');
     $('state').hidden=start;
     text($('state'),paused?'Пауза':'Игра окончена');
     const lives=CFG.lives-g.deaths;
@@ -174,6 +200,7 @@ export class UI{
     if(!active)player.incoming.length=0;
   }
   render(g){
+    this.drawConfirmation(g);
     const {player:p,weapon:w}=g;
     const feed=$('feed');
     while(feed.firstChild&&Number(feed.firstChild.dataset.until)<=g.time)feed.firstChild.remove();

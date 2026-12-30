@@ -1,16 +1,18 @@
+import {loadSpeech} from './radio.js';
 // Separate dry reports, a short stereo room response and independent collision transients.
 const rnd=(lo,hi)=>lo+Math.random()*(hi-lo);
 export class Sound {
   enabled=true;
   constructor(){
-    this.samples={};
-    this.sampleData=['rifle','carbine','precision','compact','sidearm','sidearm-reload','pump','radio'].map(name=>({
-      name,data:fetch(new URL('../audio/'+name+(name==='radio'?'.mp3':'.wav'),import.meta.url))
+    this.samples={};this.speech={};
+    this.sampleData=['rifle','carbine','precision','compact','sidearm','sidearm-reload','pump'].map(name=>({
+      name,data:fetch(new URL('../audio/'+name+'.wav',import.meta.url))
         .then(resp=>resp.ok?resp.arrayBuffer():null).catch(()=>null)
     }));
     this.voices=new Set();
   }
   unlock(){
+    this.tail=null;
     if(!this.enabled||!window.AudioContext)return;
     try{
       if(!this.ctx){
@@ -27,6 +29,7 @@ export class Sound {
         this.noise=c.createBuffer(1,c.sampleRate*.45,c.sampleRate);
         const data=this.noise.getChannelData(0);
         for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
+        this.speechReady=loadSpeech(c,this.speech);
         for(const {name,data} of this.sampleData){
           data.then(bytes=>bytes?c.decodeAudioData(bytes):null)
             .then(buf=>{this.samples[name]=buf}).catch(()=>{});
@@ -53,6 +56,41 @@ export class Sound {
       gain.gain.linearRampToValueAtTime(0,now+.006);
       src.stop(now+.006);
     };
+  }
+  // Every line owns its spatial controls. A different robot can answer from
+  // the other side of the room without inheriting the caller's gain or pan.
+  speak(key,position,delay=0,speakerId=3){
+    const c=this.ctx,buffer=this.speech[key];
+    if(!this.enabled||c?.state!=='running'||!buffer||this.voices.size>=48)return;
+    const source=c.createBufferSource(),filter=c.createBiquadFilter();
+    const volume=c.createGain(),stereo=c.createStereoPanner();
+    filter.type='lowpass';filter.Q.value=-3;
+    source.buffer=buffer;
+    // A small, consistent pitch offset per robot helps separate simultaneous lines.
+    const rate=1+(speakerId-3)*.024;
+    source.playbackRate.value=rate;
+    source.connect(filter).connect(volume).connect(stereo).connect(this.master);
+    const update=({level,pan,hz},start=false)=>{
+      for(const [param,value] of [[volume.gain,level],[stereo.pan,pan],[filter.frequency,hz]]){
+        if(start)param.value=value;
+        else param.setTargetAtTime(value,c.currentTime,.037);
+      }
+    };
+    update(position,true);
+    this.voices.add(source);
+    source.onended=()=>{
+      this.voices.delete(source);
+      source.disconnect();filter.disconnect();volume.disconnect();stereo.disconnect();
+      if(this.tail===source)this.pause();
+    };
+    source.start(c.currentTime+delay);
+    return {source,update,end:c.currentTime+delay+buffer.duration/rate,stop:()=>{
+      if(!this.voices.has(source))return;
+      const t=c.currentTime;
+      volume.gain.cancelScheduledValues(t);
+      volume.gain.setTargetAtTime(0,t,.004);
+      source.stop(t+.022);
+    }};
   }
   play(type,pan=0,volume=1,sampleName="rifle"){
     const c=this.ctx;
@@ -159,9 +197,17 @@ export class Sound {
     }
     if(type==='reload')layer(this.noise,2120,532,.16,.135,.11);
   }
-  pause(){
-    if(!this.enabled)this.clear();
+  pause(tail=null){
+    // Let a late victory line finish across the results transition.
+    // An ordinary pause still freezes all audio.
+    this.tail=null;
+    if(this.enabled&&tail&&this.voices.has(tail)){
+      this.tail=tail;
+      for(const source of this.voices)if(source!==tail)source.stop();
+      return;
+    }
+    if(!this.enabled||tail)this.clear();
     this.ctx?.suspend().catch(()=>{});
   }
-  clear(){for(const src of this.voices)src.stop();this.voices.clear()}
+  clear(){this.tail=null;for(const src of this.voices)src.stop();this.voices.clear()}
 }

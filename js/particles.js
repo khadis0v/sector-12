@@ -117,7 +117,6 @@ export class Particles{
       drop.v.addScaledVector(dir,-1.7);drop.v.y+=1.35;
     }
     this.sound.play('splash');
-    if(!charged)return;
     this.sound.play('discharge');
     this.charged=true;this.arcTime=.55;this.arcPhase=0;
     this.arcCenter.copy(position);

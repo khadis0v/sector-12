@@ -156,6 +156,7 @@ class Game{
   pause(){
     this.player.release();this.pending=false;
     if(this.mode==='playing')this.stop('pause');
+    else if(this.sound.tail&&(document.hidden||!document.hasFocus()))this.sound.pause();
   }
   stop(mode){
     cancelAnimationFrame(this.frame);this.fn.disconnect();this.mode=mode;this.player.release();
@@ -165,7 +166,8 @@ class Game{
       this.ui.ranking.finish(this.score);
     }
     if(document.pointerLockElement===this.canvas)document.exitPointerLock();
-    this.sound.pause();this.ui.mode(this);
+    this.sound.pause(mode==='over'?this.enemies.radio.victor?.voice.source:null);
+    this.ui.mode(this);
   }
   saveBest(){
     this.best=Math.max(this.score,this.best);
@@ -190,6 +192,7 @@ class Game{
       this.enemies.wrecks.tick(dt);
       const impact=this.player.fallView(this.revive-(final?CFG.finalHold:0));
       if(impact)this.sound.play('fall',impact.back?0:impact.sign*.26,impact.level);
+      this.enemies.radio.update(dt,this.player);
       if(this.revive<1e-8){
         this.revive=0;
         if(final)this.stop('over');

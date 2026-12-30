@@ -1,3 +1,4 @@
+import {ElectricBlast} from './blast.js';
 import * as T from 'three';
 import {CFG} from './config.js';
 import {group,box,cyl,link,bake,unlit} from './mesh.js';
@@ -69,18 +70,19 @@ export class WaterGrenade{
     this.capsule=model.clone();
     this.capsule.visible=true;
     this.capsule.scale.setScalar(.68);
-    const halo=new T.Sprite(materials.glow(0x20ddff,.72));
+    const halo=this.halo=new T.Sprite(materials.glow(0x20ddff,.72));
     halo.scale.setScalar(.83);
     this.capsule.add(halo);
     this.shell.add(this.capsule);
     this.velocity=new T.Vector3();
     this.direction=new T.Vector3();
+    this.blast=new ElectricBlast(scene,this);
     this.reset();
   }
-  reset(){this.flying=this.shell.visible=false}
+  reset(){this.blast.reset();this.flying=this.shell.visible=false}
   launch(g){
     const {camera}=g.view;
-    this.flying=true;this.age=0;
+    this.flying=true;this.age=0;this.halo.material.opacity=.72;
     this.shell.position.copy(camera.position);
     this.shell.position.y-=.1;
     this.shell.quaternion.copy(camera.quaternion);
@@ -90,6 +92,7 @@ export class WaterGrenade{
     g.sound.play('swing');
   }
   tick(dt,g){
+    this.blast.tick(dt,g);
     if(!this.flying)return;
     const p=this.shell.position,d=this.direction.copy(this.velocity);
     d.y-=CFG.gravity*dt*.5;
@@ -97,7 +100,7 @@ export class WaterGrenade{
     const step=d.length()*dt;
     d.normalize();
     // Test the whole swept segment, up to the first solid surface even for wood.
-    const wall=trace(g.view.obstacles,p,d);
+    const wall=trace(g.view.obstacles,p,d,null,.057);
     const hit=g.enemies.closest(p,d,Math.min(wall,step));
     p.addScaledVector(d,hit?.dist??Math.min(step,wall));
     this.age+=dt;
@@ -108,12 +111,8 @@ export class WaterGrenade{
     this.capsule.rotateX(-10*dt);
     this.capsule.rotateZ(5*dt);
     if(!hit&&wall>step)return;
-    this.reset();
-    if(hit){
-      g.enemies.damage(hit.bot,g,false,hit.bot.hp,'grenade');
-      g.weapon.hit=.13;
-    }
-    g.fx.splash(p,d,!!hit);
-    g.effects.light(p,0x32dcff,hit?38:9,hit?.25:.12);
+    this.flying=false;
+    this.capsule.position.set(0,0,0);
+    this.blast.impact(g,hit?.bot);
   }
 }

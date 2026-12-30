@@ -13,7 +13,7 @@ export class Player {
     this.reset();
   }
   reset(){
-    this.fall=null;
+    this.fall=null;this.killer=null;
     this.recoil.reset();
     this.release();this.velocity.set(0,0,0);this.feet.set(0,0,15);this.hp=CFG.hp;
     this.yaw=0;this.pitch=0;this.vy=0;this.grounded=true;
@@ -23,6 +23,7 @@ export class Player {
   }
   takeDamage(damage,bot,time){
     this.hp=Math.max(0,this.hp-damage);
+    if(this.hp===0)this.killer=bot;
     // Remember where the shot came from, without tracking an attacker out of sight.
     const bearing=Math.atan2(bot.pos.x-this.feet.x,this.feet.z-bot.pos.z);
     const previous=this.incoming[bot.id-1];

@@ -76,7 +76,7 @@ export class Robots{
     this.reset();
   }
   reset(g){
-    this.radio.reset();
+    this.radio.reset(Boolean(g));
     this.wrecks.reset();this.list.length=0;
     for(const bot of this.pool){
       bot.root.visible=false;bot.pending=null;bot.lastSpawn=null;
