@@ -1,3 +1,4 @@
+import {district,atmosphere} from './districts.js';
 import {groundSize} from './surfaces.js';
 import {makeLayout} from './layout.js';
 import {container,containerPaint} from './containers.js';
@@ -6,22 +7,28 @@ import {crate,cratePaint} from './crates.js';
 import * as T from 'three';
 import { CFG, random } from './config.js';
 import { sign } from './materials.js';
-import { bake,box,cyl,group,link,panel } from './mesh.js';
+import { bake,box,cyl,group,link,panel,solid } from './mesh.js';
 
-const pi=Math.PI, half=CFG.half, rng=random(954);
+const pi=Math.PI, half=CFG.half;
 const steel=0x46525b, dark=0x273440, yellow=0xda8b27;
 const span=half*2,bay=span/5;
 function hall(g,m){
   const lamp=(tint,power)=>new T.MeshStandardMaterial({color:0x202020,emissive:tint,emissiveIntensity:power});
-  const light=lamp(0xffe6bb,3.6), bulb=lamp(0xffb255,3.1);
+  const light=lamp(0xffe6bb,5.4), bulb=lamp(0xffb255,4.2);
   const number=sign('12','#c9d6d5','',235), loading=sign('СЕКТОР','#d7e8e9','',91);
   const spill=m.glow(0xfe8a39,.73), blue=m.glow(0x71c8ff,.45);
   for(let side=0;side<4;side++){
     const root=group(g); root.rotation.y=side*pi/2;
     const wall=group(root,0,0,-half);
-    panel(wall,m.wall,0,5.97,-.08,span+.5,12.15);
-    box(wall,0x314858,0,1.12,-.05,span,2.28,.1);
-    box(wall,yellow,0,2.32,0,span,.103,.08);
+    const sideWidth=half-3;
+    panel(wall,m.wall,0,7.9,-.08,span+.5,8.35);
+    for(const s of [-1,1]){
+      const x=s*(half+3)/2;
+      panel(wall,m.wall,x,1.83,-.08,sideWidth+.012,3.8);
+      box(wall,0x314858,x,1.12,-.05,sideWidth,2.28,.1);
+      box(wall,yellow,x,2.32,0,sideWidth,.103,.08);
+    }
+    district(wall,m,side);
     for(let i=-2;i<=2;i++){
       const x=i*bay;
       box(wall,steel,x,8,0,bay-.36,2.8,.22);
@@ -35,12 +42,11 @@ function hall(g,m){
       box(post,yellow,0,.76,.32,.54,1.52,.1);
       panel(post,m.stripe,0,1.42,.38,.54,.24);
       if(i===0||Math.abs(i)===2){
-        box(wall,0x1b2b39,x,2.48,0,6.2,5,.28);
-        for(let l=0;l<27;l++)box(wall,0x53616a,x,.086+.174*l,.142,5.86,.161,.11);
+        if(i)box(wall,0x1b2b39,x,2.48,0,6.2,5,.28);
         box(wall,dark,x,4.95,.32,6.55,.33,.79);
         box(wall,bulb,x,4.82,.74,2.1,.11,.08);
         panel(wall,spill,x,4.78,.81,6,3.2);
-        panel(wall,spill,x,2.82,.42,8,6);
+        if(i)panel(wall,spill,x,2.82,.42,7,5);
         for(const s of [-1,1])panel(wall,m.stripe,x+s*3,1.07,.21,.2,2);
       }else{
         box(wall,0x283c48,x,3.1,.07,5.25,4.97,.2);
@@ -52,8 +58,7 @@ function hall(g,m){
     // Perimeter service gallery with safety handrails, out of jump range.
     box(wall,steel,0,5.22,.67,span,.19,1.65);
     for(const y of [5.82,6.33])box(wall,yellow,0,y,1.49,span,.046,.05);
-    for(let x=-half+.1;x<=half;x+=1.38)box(wall,yellow,x,5.79,1.49,.045,1.13,.052);
-    for(let x=1-half;x<half;x+=3)link(wall,dark,[x,4.1,.01],[x,5.2,1.4],.12,.12);
+    for(let x=1-half;x<half;x+=3)if(Math.abs(x)>2.18)link(wall,dark,[x,4.1,.01],[x,5.2,1.4],.12,.12);
   }
   for(const z of lampRows){
     for(let y of [10.33,11.86])box(g,steel,0,y,z,span,.21,.24);
@@ -61,9 +66,7 @@ function hall(g,m){
     for(const x of lampColumns){
       cyl(g,dark,x,10,z,.03,1.8);
       cyl(g,dark,x,9.16,z,.65,.26);
-      cyl(g,light,x,9,z,.54,.05);
-      panel(g,spill,x,9,z+.41,3,1.53);
-      panel(g,spill,x,9,z-.41,3,1.53,0,pi);
+      if(!x||Math.abs(z+6.34)>.05)cyl(g,light,x,9,z,.54,.05,0,0,0,32);
     }
   }
   for(let x=1-half;x<half;x+=3)box(g,dark,x,11.94,0,.16,.19,span);
@@ -75,6 +78,58 @@ function hall(g,m){
     box(g,yellow,-6,5.94,z,.8,.44,.47);
     panel(g,m.stripe,-6,5.94,z+.25,.76,.25);
   }
+}
+// Share one indexed cube across the repeated fittings. Keep each wall in its
+// own local frame for culling and for the rotation of bullet impact normals.
+function fixtures(building,m){
+  const cube=new T.BoxGeometry(),metal=solid.clone();
+  metal.vertexColors=false;
+  const pose=new T.Object3D(),color=new T.Color(),rng=random(954);
+  function batch(name,material,generate){
+    const records=[];
+    generate((...values)=>records.push(values));
+    const mesh=new T.InstancedMesh(cube,material,records.length);
+    mesh.name=name;mesh.receiveShadow=true;
+    records.forEach(([x,y,z,w,h,d,tint,angle=0],i)=>{
+      pose.position.set(x,y,z);pose.scale.set(w,h,d);pose.rotation.y=angle;
+      pose.updateMatrix();mesh.setMatrixAt(i,pose.matrix);
+      if(tint!==undefined)mesh.setColorAt(i,color.set(tint));
+    });
+    building.add(mesh);
+    return mesh;
+  }
+  const shutters=batch('loading-bay',metal,put=>{
+    for(const x of [-2*bay,0,2*bay]){
+      for(let l=0;l<27;l++){
+        const y=.086+.174*l;
+        if(!x&&y<3.8)continue;
+        put(x,y,.142,5.86,.161,.11,l%3?0x53616a:0x505e67);
+        for(const s of [-1,1])put(x+s*2.83,y,.206,.037,.037,.022,0x303a40);
+      }
+    }
+    for(let x=-half+.1;x<=half;x+=1.38){
+      put(x,5.79,1.49,.045,1.13,.052,yellow);
+      put(x,5.37,1.49,.099,.23,.09,dark);
+    }
+  });
+  shutters.castShadow=true;
+  for(let side=0;side<4;side++){
+    const wall=side?shutters.clone():shutters;
+    wall.rotation.y=side*pi/2;
+    wall.position.set(0,0,-half).applyQuaternion(wall.quaternion);
+    if(side)building.add(wall);
+  }
+  batch('lane-paint',m.line,put=>{
+    for(const x of [-half+3,-8,8,half-3]){
+      for(let z=1-half;z<half;z+=2.25)put(x,.002,z,.104,.004,1.56);
+    }
+    for(const z of [3-half,half-3])for(const x of [-12,0,12])put(x,.002,z,7,.003,.1);
+  });
+  const chips=batch('floor-chips',metal,put=>{
+    for(let i=0;i<250;i++)put((rng()-.5)*(span-2),.008,(rng()-.5)*(span-2),
+      .03+rng()*.14,.005,.01+rng()*.16,i%3?0x495157:0x99978c,rng()*pi);
+  });
+  chips.raycast=()=>{};
 }
 // Ribbed steel loading steps with painted edges and a recessed kick plate.
 function dock(g,m,w,d,h){
@@ -134,6 +189,35 @@ function cargoModels(m){
   };
 }
 
+// Bake keeps neighbouring parts contiguous. Cull small runs of triangles for
+// decal rays, without splitting the visible batches into extra draw calls.
+function indexSurfaces(group){
+  for(const mesh of group.children){
+    const g=mesh.geometry,positions=g.attributes.position;
+    if(g.index||positions.count<432||mesh.material.transparent)continue;
+    const stride=108,boxes=[],inverse=new T.Matrix4(),local=new T.Ray();
+    for(let i=0;i<positions.count;i+=stride){
+      boxes.push(new T.Box3().setFromArray(positions.array.subarray(i*3,(i+stride)*3)));
+    }
+    const point=new T.Vector3();
+    mesh.raycast=function(ray,hits){
+      if(!g.boundingSphere)g.computeBoundingSphere();
+      local.copy(ray.ray).applyMatrix4(inverse.copy(this.matrixWorld).invert());
+      if(!local.intersectsSphere(g.boundingSphere))return;
+      const {start,count}=g.drawRange;
+      try{
+        for(let i=0;i<boxes.length;i++){
+          const box=boxes[i];
+          if(!box.containsPoint(local.origin)&&(!local.intersectBox(box,point)||
+            point.applyMatrix4(this.matrixWorld).distanceToSquared(ray.ray.origin)>ray.far*ray.far))continue;
+          g.setDrawRange(i*stride,stride);
+          T.Mesh.prototype.raycast.call(this,ray,hits);
+        }
+      }finally{g.setDrawRange(start,count)}
+    };
+  }
+}
+
 export function createArena(scene,m){
   const building=group(scene),geometry=group(building),cargo=group(building);
   building.name='building';
@@ -141,24 +225,26 @@ export function createArena(scene,m){
   const roof=box(scene,new T.MeshStandardMaterial({color:0x243446,roughness:.8}),0,12.2,0,span+1,.2,span+1);
   roof.castShadow=false;
   const floor=panel(scene,m.floor,0,0,0,groundSize,groundSize,-pi/2);floor.castShadow=false;floor.name='floor';
-  for(const x of [-half+3,-8,8,half-3]){
-    for(let z=1-half;z<half;z+=2.25)box(geometry,m.line,x,.002,z,.104,.004,1.56);
-  }
-  for(const z of [3-half,half-3])for(const x of [-12,0,12])box(geometry,m.line,x,.002,z,7,.003,.1);
-  for(let i=0;i<250;i++){
-    const x=(rng()-.5)*(span-2), z=(rng()-.5)*(span-2);
-    box(geometry,i%3?0x495157:0x99978c,x,.008,z,.03+rng()*.14,.005,rng()*.17,0,0,rng()*pi);
-  }
   bake(geometry);
+  indexSurfaces(geometry);
+  fixtures(building,m);
   const assemble=cargoModels(m),obstacles=[];
   function rearrange(){
     for(const mesh of cargo.children)mesh.geometry.dispose();
     cargo.clear();
     // Keep references held by physics, projectiles and AI valid.
     obstacles.splice(0,obstacles.length,...makeLayout());
-    for(const obstacle of obstacles)assemble(cargo,obstacle);
-    bake(cargo);
+    // Merge fittings per local cargo bay. Aiming down a perimeter lane can
+    // then cull most of the other cargo, including for the mirror camera.
+    const groups=new Map();
+    for(const obstacle of obstacles){
+      const key=Math.round(obstacle.x/13)+3*Math.round(obstacle.z/13);
+      if(!groups.has(key))groups.set(key,group());
+      assemble(groups.get(key),obstacle);
+    }
+    for(const cell of groups.values())cargo.add(...bake(cell).children);
+    indexSurfaces(cargo);
   }
   rearrange();
-  return {obstacles,rearrange};
+  return {obstacles,rearrange,room:atmosphere(scene,building)};
 }

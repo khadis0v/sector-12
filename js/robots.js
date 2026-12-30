@@ -1,10 +1,12 @@
 import {assignSquad} from './squad.js';
-import {blockedByAlly} from './tactics.js';
+import {numberSuit,actuators} from './actuators.js';
+import {blockedByAlly,evade} from './tactics.js';
+import {locate,resetDamage,tickDamage,wound} from './damage.js';
 import {Radio} from './radio.js';
-import {observe} from './aim.js';
-import {guardArsenal,armGuard,fireGuard,guardDetail} from './bot-weapons.js';
+import {observe,steadyAim} from './aim.js';
+import {guardArsenal,armGuard,fireGuard,guardDetail,reloadGuard,guardSound} from './bot-weapons.js';
 import {lampAt,warehouseSteel} from './ceiling.js';
-import {endPunch,punch,posePunch} from './melee.js';
+import {endPunch,punch} from './melee.js';
 import {search,sees,navigate,hearShot} from './search.js';
 import {botPoint} from './spawn.js';
 import { Wrecks } from './wrecks.js';
@@ -14,10 +16,13 @@ import { CFG } from './config.js';
 import { moveActor,clear,rayBox } from './physics.js';
 import { Routes,botRadius } from './navigation.js';
 import {levels} from './detail.js';
-import { gait,robotModel } from './models.js';
+import {robotModel} from './models.js';
+import {gait,resetMotion} from './robot-motion.js';
 import { panel } from './mesh.js';
 
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+const roles=['tactician','assault','cautious','hunter','leader'];
+export const tierFor=kills=>kills>=50?4:kills>=35?3:kills>=20?2:kills>=10?1:0;
 function disengage(bot){
   bot.warning=0;bot.remaining=0;bot.locked=false;
 }
@@ -48,6 +53,8 @@ export class Robots{
     this.wrecks=new Wrecks(view.scene,template,original,this.walls);
     for(let i=0;i<CFG.botCount;i++){
       const root=template.clone();
+      numberSuit(root,this.wrecks.pool[i].model,i+1);
+      const updateRams=actuators(root);
       const gun=root.getObjectByName('guardGun');
       gun.raycast=()=>{};
       const eye=original.clone();
@@ -68,8 +75,9 @@ export class Robots{
       const legs=[left,right].map((upper,i)=>({
         upper,knee:upper.getObjectByName('knee'),foot:upper.getObjectByName('foot'),side:i?1:-1,sole:soles[i]
       }));
-      this.pool.push({id:i+1,gun,muzzle:new T.Vector3(),detail:levels(root),parts,aim:new T.Vector3(),head:root.getObjectByName('head'),
+      this.pool.push({id:i+1,updateRams,gun,muzzle:new T.Vector3(),detail:levels(root),parts,aim:new T.Vector3(),head:root.getObjectByName('head'),
         root,cast,shadow,eye,aura,halo,arm:root.getObjectByName('arm'),pos:root.position,
+        elbow:root.getObjectByName('elbow'),fist:root.getObjectByName('fist'),knuckles:root.getObjectByName('knuckles'),
         source:new T.Vector3(),legs,left,right,body:root.getObjectByName('body')});
       root.visible=false;view.scene.add(root);
     }
@@ -105,15 +113,16 @@ export class Robots{
     if(!location)return false;
     const {x,z}=location;
     Object.assign(bot,{hp:CFG.botHp,cool:0,windup:CFG.warning,
-      flash:0,walk:0,stride:0,pivot:0,goal:null,pending:null,lastSpawn:location});
+      flash:0,goal:null,pending:null,lastSpawn:location,role:roles[bot.id-1],tier:tierFor(g.kills),
+      stepDistance:0,dodgeDelay:null});
+    resetDamage(bot);
     this.wrecks.retire(bot);
     armGuard(bot,this.arsenal,this.list,returning);
     this.phase(bot,returning?CFG.ghost:0);
     bot.pos.set(x,0,z);bot.root.visible=true;
     endPunch(bot);
     disengage(bot);search(bot,this.list,this.routes,true);
-    gait(bot,0,0);
-    bot.source.set(x,1.61,z);
+    resetMotion(bot);
     guardDetail(bot,distance(player,bot.pos),g.view.camera.fov);
     this.style(bot);this.list.push(bot);
     return true;
@@ -134,31 +143,35 @@ export class Robots{
       endPunch(bot);disengage(bot);
       bot.aim.set(0,0,0);bot.flash=0;bot.cool=0;
       bot.destination=null;
+      bot.dodgeDelay=null;bot.support=bot.suppressed=0;
     }
     for(const bot of this.list){
-      search(bot,this.list,this.routes,true);this.style(bot);
+      search(bot,this.list,this.routes,true);resetMotion(bot);this.style(bot);
     }
   }
-  closest(p,d,limit){
+  closest(p,d,limit,ignore=null){
     let victim=null;
     this.ray.set(p,d);
     for(const bot of this.list){
-      if(bot.ghost>0)continue;
+      if(bot.ghost>0||bot===ignore)continue;
       const {x,z}=bot.pos;
       if(rayBox(p,d,x-1.6,x+1.6,z-1.6,z+1.6,2.32)>=limit)continue;
       bot.root.updateWorldMatrix(true,true);
       this.ray.far=limit;
       const hit=this.ray.intersectObject(bot.root,true).find(h=>h.object!==bot.shadow&&!h.object.isSprite);
-      if(hit&&hit.distance<limit){limit=hit.distance;victim={bot,dist:limit,head:hit.object.parent===bot.head}}
+      if(hit&&hit.distance<limit){limit=hit.distance;victim=locate(bot,hit,d)}
     }
     return victim;
   }
-  damage(bot,g,head=false,amount=head?CFG.headMultiplier:1,source=g.weapon.spec.sample){
+  damage(bot,g,head=false,amount=head?CFG.headMultiplier:1,source=g.weapon.spec.sample,impact=null){
     if(bot.ghost>0||!bot.root.visible||bot.hp<=0)return;
-    bot.hp=Math.max(0,bot.hp-amount);bot.flash=.095;
-    if(bot.hp>0){bot.underFire=.65;g.sound.play('impact');return}
+    bot.hp=bot.hp-amount<1e-7?0:bot.hp-amount;bot.flash=.095;
+    if(bot.hp>0){
+      if(impact?.part)wound(bot,impact,g.fx);
+      bot.underFire=.65;g.sound.play('impact');return;
+    }
     endPunch(bot);disengage(bot);
-    this.wrecks.drop(bot);
+    this.wrecks.drop(bot,impact?.dir,source,head);
     g.fx.burst(bot.source,new T.Vector3(0,1,0),'metal',true);
     g.effects.light(bot.source,0x68caff,12,.31);
     bot.pending=CFG.botRespawn;bot.root.visible=false;this.list.splice(this.list.indexOf(bot),1);
@@ -174,6 +187,7 @@ export class Robots{
     g.ui.record(g.time,bot.id,headshot,points,grenade?'Разряд':'');
   }
   style(bot){
+    bot.updateRams();
     const winding=bot.melee!=null&&bot.melee<CFG.punchWindup;
     const warning=bot.warning>0||winding,hit=bot.flash>0;
     for(const {sole,foot} of bot.legs){
@@ -199,13 +213,14 @@ export class Robots{
       light.scale.set(1.34*radius,(.4+.46*power)*radius,1);
     }
     bot.halo.opacity=hit?.7:.17+power*.68;
-    bot.body.rotation.x=hit?-.075:0;
-    bot.body.position.z=hit?.087:0;
-    bot.head.rotation.x=hit?-.08:0;
-    bot.gun.rotation.x=bot.kick*.095;
-    bot.gun.position.z=(bot.weapon.sample==='compact'?.24:0)+bot.kick*.061;
+    if(bot.blind||bot.stun){
+      bot.eye.emissive.set(0x59dfff);
+      bot.eye.emissiveIntensity=1+2*Math.sin(bot.motion.clock*24)**2;
+      bot.halo.color.set(0x48ceff);bot.halo.opacity=.39;
+    }
   }
-  move(bot,dt,g,dist,visible){
+  move(bot,dt,g,dist,visible,steady){
+    if(dt<=0)return;
     const p=bot.pos;
     const goal=bot.goal??p;
     const len=distance(goal,p);
@@ -219,10 +234,15 @@ export class Robots{
     // Finish the sidestep while aiming instead of resetting the warning in a loop.
     const clearingLane=bot.warning>0&&(bot.plan?.kind==='flank'||bot.plan?.kind==='strafe')&&
       blockedByAlly(bot,this.list,bot.source,g.player.camera.position,.38);
-    if((!bot.warning||peeking||takingCover||movingToPost||clearingLane)&&(!visible||dist>1.08)&&len>.01){
-      const speed=takingCover?3.15:bot.plan?.kind==='press'?2.98:
+    // A close target circling faster than the gun can track should not
+    // pin a pursuing guard in place indefinitely.
+    const closing=!steady&&bot.plan?.kind==='press'&&dist<4;
+    const evading=bot.plan?.kind==='evade';
+    if((!bot.warning||peeking||takingCover||movingToPost||clearingLane||closing)&&(!visible||dist>1.08||evading)&&len>.01){
+      const speed=evading?4.65:takingCover?3.15:bot.plan?.kind==='press'?2.98:
         bot.plan?.kind==='flank'?2.7:visible?2.16:bot.alert?2.4:1.86;
-      const stride=Math.min(len,speed*dt*bot.walkScale);
+      const mobility=(bot.limp?.58:1)*(bot.stagger?.48:1)*(bot.support&&!takingCover&&!evading?.64:1);
+      const stride=Math.min(len,speed*dt*mobility*(evading?1:bot.walkScale)*(1-.82*bot.duck));
       dx=(goal.x-p.x)*stride/len;dz=(goal.z-p.z)*stride/len;
     }
     const avoid=(other,range)=>{
@@ -233,25 +253,59 @@ export class Robots{
       }
     };
     for(const b of this.list)if(b!==bot)avoid(b.pos,visible?2.3:3.1);
+    const ease=1-Math.exp(-dt*(dx||dz?17:24));
+    bot.vx+=(dx/dt-bot.vx)*ease;bot.vz+=(dz/dt-bot.vz)*ease;
+    dx=bot.vx*dt;dz=bot.vz*dt;
     const x=p.x,z=p.z;
     if(dx||dz)moveActor(this.walls,p,botRadius,dx,dz,this.list,g.player.feet);
-    gait(bot,dt,Math.hypot(p.x-x,p.z-z));
-    bot.source.set(p.x,1.61,p.z);
+    gait(bot,dt,p.x-x,p.z-z);
+    bot.stepDistance+=Math.hypot(p.x-x,p.z-z);
+    if(bot.stepDistance>.73){
+      bot.stepDistance=0;guardSound(bot,g,'boot');
+    }
   }
-  hearShot(origin,shooter){
-    hearShot(this.list,this.walls,origin,shooter);
+  hearShot(origin,shooter,kind){
+    hearShot(this.list,this.walls,origin,shooter,kind);
+  }
+  hearNoise(origin,kind){
+    this.hearShot(origin,null,kind);
+  }
+  suppress(from,dir,length,victim){
+    for(const bot of this.list){
+      if(bot===victim||bot.ghost||bot.stun)continue;
+      const p=bot.source,dx=p.x-from.x,dy=p.y-from.y,dz=p.z-from.z;
+      const t=dx*dir.x+dy*dir.y+dz*dir.z;
+      if(t<0||t>length||dx*dx+dy*dy+dz*dz-t*t>1.15**2)continue;
+      if(!clear(this.walls,p,{x:from.x+dir.x*t,y:from.y+dir.y*t,z:from.z+dir.z*t}))continue;
+      bot.suppressed=Math.min(.93,bot.suppressed+.38);
+      bot.locked=false;
+    }
+  }
+  afterKnockout(dt,killer){
+    this.wrecks.tick(dt);
+    // Let the striking arm follow through during the player's fall. No AI,
+    // hit checks or additional attacks run until the next life starts.
+    if(killer?.melee==null||!killer.root.visible)return;
+    killer.melee+=dt;
+    if(killer.melee>=CFG.punchWindup+CFG.punchRecovery)endPunch(killer);
+    gait(killer,dt);
+    this.style(killer);
   }
   shoot(bot,g,dist){
-    if(g.shield>0||g.revive||!g.player.hp||bot.ghost>0||bot.melee!=null||!bot.root.visible||
+    if(!bot.ammo||bot.reload||bot.stun||bot.blind||bot.jam||bot.plan?.kind==='evade')return;
+    if(g.shield>0||g.revive||!g.player.hp||bot.ghost>0||bot.melee!=null||bot.duck>.04||!bot.root.visible||
       !clear(this.walls,bot.source,g.player.camera.position))return;
     bot.gun.localToWorld(bot.muzzle.set(0,.07,bot.weapon.spec.tip));
     if(!clear(this.walls,bot.source,bot.muzzle)||blockedByAlly(bot,this.list,bot.muzzle,bot.aim))return;
     this.hearShot(bot.source,bot);
+    bot.ammo--;
     fireGuard(bot,g,dist);
+    if(!bot.ammo)reloadGuard(bot,this.list,g,0);
   }
   tick(dt,g){
     this.wrecks.tick(dt);
     const player=g.player,eye=player.camera.position;
+    const tier=tierFor(g.kills);
     for(const bot of this.list){
       const p=bot.pos;
       bot.flash=Math.max(0,bot.flash-dt);
@@ -263,46 +317,59 @@ export class Robots{
         if(bot.ghost>1e-8)continue;
         this.phase(bot,0);
       }
-      const visible=!g.shield&&player.hp>0&&sees(bot,eye,dist,this.walls);
+      bot.tier=tier;
+      tickDamage(bot,dt,g.fx);
+      if(bot.stun){
+        disengage(bot);endPunch(bot);bot.vx=bot.vz=0;
+        gait(bot,dt);this.style(bot);continue;
+      }
+      reloadGuard(bot,this.list,g,dt);
+      evade(bot,g.weapon.grenade,this.list,this.routes,dt);
+      const visible=!bot.blind&&!g.shield&&player.hp>0&&sees(bot,eye,dist,this.walls);
       navigate(bot,this.list,this.routes,dt,eye,visible,visible&&g.weapon.reload>0);
       bot.cool=Math.max(0,bot.cool-dt);
       if(punch(bot,g,dt,dist,visible,this.walls)){
         disengage(bot);
-        gait(bot,dt,0);
+        bot.vx=bot.vz=0;
+        gait(bot,dt);
         this.style(bot);
-        posePunch(bot);
         if(!player.hp)break;
         continue;
       }
-      if(!visible||bot.plan?.kind==='cover'||blockedByAlly(bot,this.list,bot.source,eye,bot.warning?0:.18)){
+      const steady=steadyAim(bot,visible?eye:null,dt);
+      if(!visible||bot.jam||bot.reload||bot.duck>.04||bot.plan?.kind==='evade'||
+          bot.plan?.kind==='cover'||blockedByAlly(bot,this.list,bot.source,eye,bot.warning?0:.18)){
         // Keep moving until the lane opens, then start a fresh warning.
         disengage(bot);
+      }else if(bot.warning>0&&!steady){
+        // A fresh turn interrupts even a burst. Reacquire from scratch
+        // instead of banking time or a target point from before the turn.
+        bot.warning=bot.windup;
+        bot.locked=false;
       }else if(bot.warning>0){
-        // The visor lights up on contact. A turn and the warning can overlap,
-        // but the gun must be facing the player before it can fire.
-        const yaw=bot.root.rotation.y+bot.body.rotation.y;
-        const forward=(player.feet.x-p.x)*Math.sin(yaw)+(player.feet.z-p.z)*Math.cos(yaw);
         bot.warning-=dt;
-        if(forward<dist*.985)bot.warning=Math.max(dt,bot.warning);
-        // Commit during the last part of the turn, so a sprint can still dodge.
-        if(forward<dist*.5)bot.locked=false;
-        else if(!bot.locked&&bot.warning<=bot.commit)observe(bot,player,dist);
+        if(!bot.locked&&bot.warning<=bot.commit)observe(bot,player,dist);
         if(bot.warning<1e-8){
           bot.warning=0;
           this.shoot(bot,g,dist);
-          if(bot.remaining>0&&player.hp>0){
+          if(bot.ammo&&bot.remaining>0&&player.hp>0){
             bot.remaining--;
             prepareRound(bot,player,bot.weapon.interval);
           }else{
-            disengage(bot);bot.cool=bot.weapon.rest+Math.random()*.32;
+            disengage(bot);bot.cool=(bot.weapon.rest+Math.random()*.32)*(bot.support?.76:1)*(1-.042*tier);
           }
         }
       }else if(bot.cool===0){
-        bot.remaining=bot.weapon.rounds(Math.random())-1;
-        bot.windup=CFG.warning+Math.random()*CFG.warningJitter;
-        prepareRound(bot,player,bot.windup);
+        let active=0;
+        for(const other of this.list)if(other.warning>0)active++;
+        if(active>=(tier>=3?3:2))bot.cool=.09+Math.random()*.14;
+        else{
+          bot.remaining=Math.min(bot.ammo,bot.weapon.rounds(Math.random()))-1;
+          bot.windup=CFG.warning+Math.random()*CFG.warningJitter-.009*tier;
+          prepareRound(bot,player,bot.windup);
+        }
       }
-      this.move(bot,dt,g,dist,visible);this.style(bot);
+      this.move(bot,dt,g,dist,visible,steady);this.style(bot);
       if(!player.hp)break;
     }
     this.returns(dt,g);

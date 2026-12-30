@@ -10,6 +10,31 @@ const up=new T.Vector3(0,1,0);
 // Parts are built once. Vertex colours let different steel finishes share a draw call.
 export function finish(parent,m,hero){
   const low=hero?null:coarsePart(parent);
+  // Paint exposed bevels and the shadows in the hose ribs after generating
+  // the simpler mesh. The distant copy can reuse plain material tints.
+  parent.traverse(part=>{
+    const tint=part.userData.tint;
+    if(tint===undefined)return;
+    const g=part.geometry,bevel=g.type==='ExtrudeGeometry';
+    if(!bevel&&!part.userData.loom)return;
+    const {position,normal,uv}=g.attributes;
+    const c=new T.Color(tint),colors=new Float32Array(position.count*3);
+    const stride=bevel?0:g.parameters.radialSegments+1;
+    for(let i=0;i<position.count;i++){
+      const nz=Math.abs(normal.getZ(i));
+      const lip=bevel&&nz>.04&&nz<.96;
+      const gain=bevel?(lip?1.55:1):(Math.floor(i/stride)%2?.43:1);
+      colors[3*i]=gain*c.r+(lip?.17:0);
+      colors[3*i+1]=gain*c.g+(lip?.114:0);
+      colors[3*i+2]=gain*c.b+(lip?.058:0);
+      if(bevel&&nz<.04){
+        const x=position.getX(i),y=position.getY(i);
+        uv.setXY(i,2.1*(Math.abs(normal.getX(i))>.65?y:x),position.getZ(i)*2.1);
+      }
+    }
+    g.setAttribute('color',new T.BufferAttribute(colors,3));
+    delete part.userData.tint;
+  });
   bake(parent);
   for(const obj of parent.children)if(obj.material===solid){
     obj.material=m.frame;
@@ -41,6 +66,21 @@ export function fittings(hero){
     const curve=new T.CatmullRomCurve3(path.map(a=>new T.Vector3(...a)));
     const tube=new T.TubeGeometry(curve,(path.length-1)*(hero?6:3),r,hero?9:5,false);
     add(p,color,tube,0,0,0);
+  }
+  function loom(p,color,r,...path){
+    const curve=new T.CatmullRomCurve3(path.map(a=>new T.Vector3(...a)));
+    const rings=Math.round(curve.getLength()/(hero?.0045:.008)),sides=hero?9:5;
+    const tube=new T.TubeGeometry(curve,rings,r,sides);
+    const {position,normal}=tube.attributes;
+    // Alternating ridges share the bend of the hose and need no extra meshes.
+    for(let j=1;j<=rings;j+=2){
+      for(let k=0;k<=sides;k++){
+        const i=j*(sides+1)+k;
+        position.setXYZ(i,position.getX(i)-normal.getX(i)*r*.112,
+          position.getY(i)-normal.getY(i)*r*.112,position.getZ(i)-normal.getZ(i)*r*.112);
+      }
+    }
+    add(p,color,tube,0,0,0).userData.loom=true;
   }
   function plate(p,color,outline,z,depth,bevel=.004){
     const shape=new T.Shape(outline.map(([x,y])=>new T.Vector2(x,y)));
@@ -122,5 +162,5 @@ export function fittings(hero){
     }
     return a;
   }
-  return {oval,rod,cable,plate,shell,screw,piston,hinge};
+  return {oval,rod,cable,loom,plate,shell,screw,piston,hinge};
 }

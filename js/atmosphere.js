@@ -1,53 +1,10 @@
 import * as T from 'three';
 import {random} from './config.js';
 import {paint} from './materials.js';
-import {panel,bake,group} from './mesh.js';
 
-const vertex=`
-  varying vec2 coord;
-  varying float distanceToEye;
-  void main(){
-    coord=uv;
-    vec4 p=modelViewMatrix*vec4(position,1.);
-    distanceToEye=-p.z;
-    gl_Position=projectionMatrix*p;
-  }`;
-function scatter(color,intensity,cone=false){
-  return new T.ShaderMaterial({
-    uniforms:{tint:{value:new T.Color(color)},opacityScale:{value:intensity}},
-    transparent:true,depthTest:true,depthWrite:false,side:cone?T.FrontSide:T.DoubleSide,
-    blending:T.AdditiveBlending,vertexShader:vertex,fragmentShader:`
-    varying vec2 coord;
-    varying float distanceToEye;
-    uniform vec3 tint;
-    uniform float opacityScale;
-    void main(){
-      float t=coord.y;
-      float edge=${cone?'1.':'smoothstep(0.,.09,coord.x)*smoothstep(0.,.09,1.-coord.x)'};
-      float power=pow(t,1.58)*smoothstep(.2,2.2,distanceToEye);
-      gl_FragColor=vec4(tint,opacityScale*power*edge);
-      #include <tonemapping_fragment>
-      #include <colorspace_fragment>
-    }`
-  });
-}
+// Scattering is integrated up to the visible surface in finish.js.
 export function haze(scene){
-  const g=group(scene),rnd=random(623);
-  const beam=scatter(0x9bd5ff,.115),cone=scatter(0xffcc94,.098,true);
-  // Bands start just inside the glazing. End above the tallest cover, with normal depth testing.
-  for(let side of [0,1]){
-    const wall=group(g);
-    wall.rotation.y=side*Math.PI/2;
-    for(let i=-2;i<=2;i++)for(let j=0;j<4;j++){
-      panel(wall,beam,i*7.6-2.65+j*1.78,5.785,-15.86,1.724,7.86,-.82);
-    }
-  }
-  for(const z of [-12.67,-6.34,0,6.32,12.65])for(const x of [-12,0,12]){
-    const volume=new T.Mesh(new T.CylinderGeometry(.42,2.58,5.89,20,1,true),cone);
-    volume.position.set(x,5.998,z);g.add(volume);
-  }
-  bake(g);
-  for(const o of g.children)o.castShadow=o.receiveShadow=false;
+  const rnd=random(623);
   const dust=new Float32Array(1260*3);
   for(let i=0;i<dust.length;i+=3){
     dust[i]=rnd()*36-18;dust[i+1]=rnd()*7.8+.4;dust[i+2]=rnd()*36-18;

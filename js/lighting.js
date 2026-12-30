@@ -33,29 +33,35 @@ export function lightProbe(renderer,steel=false){
 }
 export function illuminate(scene){
   scene.environmentIntensity=.29;
-  scene.add(new T.HemisphereLight(0xabcbff,0x77787e,.39));
-  const moon=new T.DirectionalLight(0xadceff,1.66);
+  scene.add(new T.HemisphereLight(0xb6d6ff,0x88868a,.33));
+  const moon=new T.DirectionalLight(0xa8ceff,1.86);
   moon.position.set(-15,25,-13); moon.castShadow=true;
   Object.assign(moon.shadow.camera,{left:-31,right:31,top:31,bottom:-31,near:1,far:69});
   moon.shadow.mapSize.set(2048,2048);moon.shadow.normalBias=.021;moon.shadow.bias=-.0001;
   scene.add(moon);
-  const rim=new T.DirectionalLight(0x92bff5,.28);rim.position.set(6,4,10);scene.add(rim);
+  const rim=new T.DirectionalLight(0xb3d6ff,.51);rim.position.set(6,4,10);scene.add(rim);
   for (const [x,z] of [[-15,-16],[15,16],[17,0],[-17,0]]){
-    const l=new T.PointLight(0xff993b,97,13,2);
+    const l=new T.PointLight(0xffaa57,113,12,2);
+    if(z===-16)l.color.setHex(0x84cdff);
     l.position.set(x,4.36,z);scene.add(l);
   }
   const flash=new T.PointLight(0xffa242,0,6,2);
   scene.add(flash);
   scene.background=new T.Color(0x35526c);
-  scene.fog=new T.FogExp2(0x3c5a76,.023);
+  scene.fog=new T.FogExp2(0x304f6b,.0215);
   return flash;
 }
 // The reflection render excludes the floor itself. The mirror camera is reprojected in the
 // floor shader, so it remains stable when sampling a lower-rate reflection between updates.
 export function reflectionPass(renderer,scene,camera,material,field){
   const floor=scene.getObjectByName('floor');
-  const rt=new T.WebGLRenderTarget(512,320,{type:T.HalfFloatType,minFilter:T.LinearFilter,magFilter:T.LinearFilter});
+  const hdr=renderer.extensions.has('EXT_color_buffer_float')||renderer.extensions.has('EXT_color_buffer_half_float');
+  const rt=new T.WebGLRenderTarget(1,1,{type:hdr?T.HalfFloatType:T.UnsignedByteType,
+    generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter});
+  rt.texture.name='Wet concrete reflection';
   const mirror=new T.PerspectiveCamera(),matrix=new T.Matrix4(),dir=new T.Vector3(),clip=new T.Frustum();
+  const vp=new T.Matrix4(),plane=new T.Plane(),up=new T.Vector3(0,1,0);
+  const bound=new T.Vector4(),q=new T.Vector4();
   const patches=puddles.map(([x,z,r,d])=>new T.Sphere(new T.Vector3(x,0,z),Math.max(r,d)*1.48));
   const enabled={value:0};
   material.onBeforeCompile=shader=>{
@@ -71,9 +77,9 @@ export function reflectionPass(renderer,scene,camera,material,field){
     .replace('#include <map_fragment>',`#include <map_fragment>
       vec4 field=texture2D(groundField,groundPos.xz*vec2(1.,-1.)/${groundSize}+.5);
       float wet=field.g;
-      diffuseColor.rgb*=field.a*1.14*mix(1.,.52,wet)*mix(vec3(1.),vec3(.56,.48,.38),field.b);`)
+      diffuseColor.rgb*=field.a*1.14*mix(1.,.57,wet)*mix(vec3(1.),vec3(.64,.56,.47),field.b);`)
     .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-      roughnessFactor=mix(roughnessFactor,.115+.13*field.b,wet);`)
+      roughnessFactor=mix(roughnessFactor,.078+.1*field.b,wet);`)
     .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
       normal=normalize(mix(normal,nonPerturbedNormal,wet*.88));`)
     .replace('#include <opaque_fragment>',`
@@ -81,37 +87,57 @@ export function reflectionPass(renderer,scene,camera,material,field){
       vec2 under=mod(groundPos.xz+.5*spacing,spacing)-.5*spacing;
       float pool=1.-smoothstep(.6,4.3,length(under));
       outgoingLight*=vec3(.69,.75,.86);
-      outgoingLight+=diffuseColor.rgb*vec3(.35,.235,.12)*pool;
+      outgoingLight+=diffuseColor.rgb*vec3(.56,.341,.15)*pool;
       if(wet>.01 && mirrorOn>.5){
         vec4 mv=mirrorVP*vec4(groundPos,1.);
         vec2 uv=mv.xy/max(mv.w,.001)*.5+.5;
-        vec2 dn=(texture2D(normalMap,vNormalMapUv).xy-.5)*.064;
+        vec2 ripple=texture2D(normalMap,vNormalMapUv).xy-.5;
+        vec2 dn=ripple*vec2(.022,.048)*(.58+roughnessFactor);
         vec2 border=min(uv,1.-uv);
         float mask=smoothstep(.0,.045,min(border.x,border.y));
-        vec3 reflected=texture2D(mirrorMap,clamp(uv+dn,0.,1.)).rgb;
         float grazing=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
-        outgoingLight=mix(outgoingLight,reflected,wet*mask*(.16+.78*grazing)*(1.-roughnessFactor));
+        float lod=clamp(roughnessFactor*5.2+.22-grazing*.74,0.,4.);
+        vec3 reflected=textureLod(mirrorMap,clamp(uv+dn,0.,1.),lod).rgb;
+        outgoingLight=mix(outgoingLight,reflected,wet*mask*(.21+.76*grazing)*(1.-.7*roughnessFactor));
       }
       outgoingLight*=field.r;
       #include <opaque_fragment>`);
   };
   let elapsed=1;
-  return (dt,force)=>{
+  return (dt,force,low=false)=>{
+    const interval=low?.1:1/15;
     elapsed+=dt;
-    if(!force&&elapsed<1/15)return;
-    elapsed=0;
+    if(!force&&elapsed<interval)return;
+    elapsed%=interval;
     camera.updateMatrixWorld();
-    clip.setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    clip.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     enabled.value=patches.some(s=>clip.intersectsSphere(s))?1:0;
     if(!enabled.value)return;
+    const {width,height}=renderer.domElement;
+    const fraction=low?Math.min(.375,416/width,262/height):width*height>1200000?Math.min(.5,720/width,464/height):Math.min(.375,512/width,320/height);
+    rt.setSize(Math.max(1,Math.round(width*fraction)),Math.max(1,Math.round(height*fraction)));
     mirror.copy(camera);
     mirror.position.y=-camera.position.y;
     camera.getWorldDirection(dir);dir.y*=-1;
-    mirror.up.set(0,-1,0);mirror.lookAt(dir.add(mirror.position));mirror.updateMatrixWorld();
+    mirror.up.copy(up).applyQuaternion(camera.quaternion);mirror.up.y*=-1;
+    mirror.lookAt(dir.add(mirror.position));mirror.updateMatrixWorld();
+    // Clip the reflected scene at the water plane, including during camera roll.
+    plane.set(up,-.003).applyMatrix4(mirror.matrixWorldInverse);
+    bound.set(...plane.normal,plane.constant);
+    q.set(Math.sign(bound.x),Math.sign(bound.y),1,1).applyMatrix4(mirror.projectionMatrixInverse);
+    const dot=bound.dot(q);
+    if(dot<=.0001){enabled.value=0;return}
+    bound.multiplyScalar(2/dot);
+    const e=mirror.projectionMatrix.elements;
+    e[2]=bound.x;e[6]=bound.y;e[10]=bound.z+1;e[14]=bound.w;
+    mirror.projectionMatrixInverse.copy(mirror.projectionMatrix).invert();
     matrix.multiplyMatrices(mirror.projectionMatrix,mirror.matrixWorldInverse);
-    floor.visible=false;
-    const previous=renderer.getRenderTarget();
-    renderer.setRenderTarget(rt);renderer.clear();renderer.render(scene,mirror);
-    renderer.setRenderTarget(previous);floor.visible=true;
+    const previous=renderer.getRenderTarget(),visible=floor.visible;
+    try{
+      floor.visible=false;
+      renderer.setRenderTarget(rt);renderer.clear();renderer.render(scene,mirror);
+    }finally{
+      renderer.setRenderTarget(previous);floor.visible=visible;
+    }
   };
 }

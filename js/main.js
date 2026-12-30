@@ -11,18 +11,21 @@ import { Effects } from './effects.js';
 import { UI } from './ui.js';
 import { Robots } from './robots.js';
 
-const gameplayKeys=['Space','KeyW','KeyS','KeyA','KeyD','ShiftLeft','ShiftRight','KeyR','KeyQ'];
+const gameplayKeys=['Space','KeyW','KeyS','KeyA','KeyD','ShiftLeft','ShiftRight','KeyR','KeyQ','KeyF','KeyG'];
 
 class Game{
   constructor(){
     this.canvas=document.getElementById('world');
     this.view=createView(this.canvas);
+    this.previousEye=this.view.camera.position.clone();
+    this.simulatedEye=this.previousEye.clone();
     this.sound=new Sound();
     this.player=new Player(this.view.camera,this.view.obstacles);
     this.weapon=new Weapon(this.view.materials,this.view.environment,this.view.scene);
     this.effects=new Effects(this.view.scene,this.view.materials,this.view.flash);
     this.fx=new Particles(this.view.scene,this.view.obstacles,this.sound);
     this.enemies=new Robots(this.view,this.weapon.slots);
+    this.prepareGraphics();
     this.kills=0;this.headshots=0;this.deaths=0;
     this.mode='menu';this.score=0;this.best=0;this.fps=0;
     try{this.best=Math.max(0,Number(localStorage.getItem(CFG.recordKey))||0)}
@@ -32,6 +35,38 @@ class Game{
     this.fn=new FnInput(this);
     this.bind();
     this.loop=this.loop.bind(this);
+  }
+  prepareGraphics(){
+    // Trigger shader linking and buffer uploads under the loading poster.
+    // Use the real HDR and weapon passes, but only a tiny drawing buffer.
+    const {view,weapon,enemies,effects,fx}=this;
+    view.renderer.setDrawingBufferSize(64,32,1);
+    const [regular,ghost]=enemies.pool;
+    regular.root.visible=ghost.root.visible=true;
+    enemies.phase(ghost,1);
+    const {flare,ray}=effects.flashes[0];
+    effects.marks[0].visible=flare.visible=ray.visible=fx.arc.visible=true;
+    for(const {mesh,items} of fx.batches){
+      mesh.setColorAt(0,items[0].c);
+      mesh.count=1;
+    }
+    weapon.grenade.shell.visible=true;
+    view.renderer.shadowMap.needsUpdate=false;
+    view.draw();
+    for(let i=0;i<weapon.slots.length;i++){
+      weapon.select(i);
+      weapon.flash=.04;
+      weapon.draw(view,this.player);
+      // The first pass creates the shadow map. The next one uses it.
+      if(weapon.model.userData.warehouseSteel)weapon.draw(view,this.player);
+    }
+    weapon.reset();effects.reset();fx.reset();enemies.reset();
+    view.renderer.shadowMap.needsUpdate=true;
+    view.resize(true);this.drawMenu();
+  }
+  drawMenu(){
+    // Keep the 3D scene as a fallback if the panorama hasn't loaded.
+    if(!document.querySelector('#poster img').naturalWidth)this.view.menu();
   }
   bind(){
     const playing=()=>this.mode==='playing'&&!this.revive;
@@ -48,6 +83,9 @@ class Game{
       const modified=e.metaKey||e.altKey||e.ctrlKey;
       if(!modified||document.fullscreenElement)e.preventDefault();
       if(modified||e.repeat)return;
+      if(e.code===(this.player.crouchKey==='KeyF'?'KeyG':'KeyF')){
+        this.weapon.inspect(this.player);return;
+      }
       if(e.code==='KeyQ'){
         this.weapon.equip(this.weapon.number===1?2:1,this);
         return;
@@ -72,7 +110,7 @@ class Game{
       }
       if(e.button===2){
         e.preventDefault();
-        if(this.weapon.spec.zoom!=null)this.player.aiming=!this.player.aiming;
+        if(!this.weapon.reload&&this.weapon.spec.zoom!=null)this.player.aiming=!this.player.aiming;
       }
     });
     document.addEventListener('mouseup',e=>{
@@ -96,8 +134,8 @@ class Game{
     window.addEventListener('blur',()=>this.pause());
     document.addEventListener('visibilitychange',()=>{if(document.hidden)this.pause()});
     window.addEventListener('resize',()=>{
-      this.view.resize();
-      if(this.mode==='menu')this.view.menu();
+      this.view.resize(this.mode==='menu');
+      if(this.mode==='menu')this.drawMenu();
       else this.draw();
     });
   }
@@ -143,6 +181,7 @@ class Game{
   begin(){
     if(this.mode==='playing')return;
     if(this.mode!=='pause'){
+      this.view.resize();
       this.sound.clear();this.score=0;this.time=0;this.acc=0;
       this.revive=0;this.shield=0;this.deaths=0;this.kills=0;this.headshots=0;
       document.getElementById('feed').replaceChildren();
@@ -152,14 +191,17 @@ class Game{
         this.enemies.routes=new Routes(this.view.obstacles);
       }
       placePlayer(this.player,[]);
+      this.previousEye.copy(this.view.camera.position);
       this.view.camera.fov=65;this.view.camera.updateProjectionMatrix();
       this.enemies.reset(this);
     }
     this.mode='playing';this.last=0;this.frames=0;this.elapsed=0;this.fps=0;
-    this.fn.connect();this.syncKeyboard();this.ui.mode(this);
+    if(!this.revive)this.fn.connect();
+    this.syncKeyboard();this.ui.mode(this);
     this.frame=requestAnimationFrame(this.loop);
   }
   pause(){
+    this.weapon.buffered=false;this.weapon.raiseTime=0;
     this.player.release();this.pending=false;
     if(this.mode==='playing')this.stop('pause');
     else if(this.sound.tail&&(document.hidden||!document.hasFocus()))this.sound.pause();
@@ -169,10 +211,11 @@ class Game{
     this.syncKeyboard();
     if(mode==='over'){
       this.saveBest();
-      this.ui.ranking.finish(this.score);
+      this.ui.ranking.finish(this.score,this.kills);
     }
     if(document.pointerLockElement===this.canvas)document.exitPointerLock();
-    this.sound.pause(mode==='over'?this.enemies.radio.victor?.voice.source:null);
+    const radio=this.enemies.radio;
+    this.sound.pause(mode==='over'?radio.victor?.voice.source:null);
     this.ui.mode(this);
   }
   saveBest(){
@@ -182,6 +225,7 @@ class Game{
   respawn(){
     const previous=this.player.feet.clone();
     const exposed=placePlayer(this.player,this.enemies.list,previous);
+    this.previousEye.copy(this.view.camera.position);
     this.weapon.reset();
     this.view.camera.fov=65;this.view.camera.updateProjectionMatrix();
     this.revive=0;this.shield=CFG.protection;this.fn.connect();
@@ -195,7 +239,7 @@ class Game{
       const final=this.deaths>=CFG.lives;
       if(!final)this.weapon.grenade.tick(dt,this);
       this.revive=Math.max(0,this.revive-dt);
-      this.enemies.wrecks.tick(dt);
+      this.enemies.afterKnockout(dt,this.player.killer);
       const impact=this.player.fallView(this.revive-(final?CFG.finalHold:0));
       if(impact)this.sound.play('fall',impact.back?0:impact.sign*.26,impact.level);
       this.enemies.radio.update(dt,this.player);
@@ -207,7 +251,13 @@ class Game{
       return;
     }
     this.shield=Math.max(0,this.shield-dt);
-    this.player.tick(dt,this.weapon.reload>0,this.weapon.spec.zoom,this.enemies.list);
+    this.previousEye.copy(this.view.camera.position);
+    this.player.tick(dt,this.weapon.reload>0,this.weapon.spec.zoom,this.enemies.list,this.weapon.spec);
+    const step=this.player.stepSound;
+    if(step){
+      this.sound.play(step);
+      this.enemies.hearNoise(this.player.camera.position,step);
+    }
     this.weapon.tick(dt,this);this.enemies.tick(dt,this);
     if(this.score>this.best)this.saveBest();
     if(this.player.hp<=0){
@@ -231,15 +281,30 @@ class Game{
     if(this.mode!=='playing')return;
     if(document.hidden||!document.hasFocus()){this.pause();return}
     const delta=this.last?(now-this.last)/1000:0;
-    this.last=now;this.elapsed+=delta;this.frames++;
+    this.last=now;this.elapsed+=delta;if(delta>0)this.frames++;
     if(this.elapsed>=1){this.fps=Math.round(this.frames/this.elapsed);this.frames=0;this.elapsed=0}
     this.advance(delta);
     this.draw(delta);
     if(this.mode==='playing')this.frame=requestAnimationFrame(this.loop);
   }
   draw(delta){
-    this.fx.upload(this.view.camera);
-    this.view.draw(Math.min(delta||0,CFG.maxFrame),delta===undefined||!delta);if(this.player.hp>0)this.weapon.draw(this.view,this.player);this.ui.render(this);
+    // Interpolate translation between fixed physics ticks. Mouse rotation
+    // stays immediate and the next shot uses the exact simulation position.
+    const {camera}=this.view;
+    const blend=delta>0&&this.player.hp>0&&this.mode==='playing';
+    if(blend){
+      this.simulatedEye.copy(camera.position);
+      camera.position.lerpVectors(this.previousEye,this.simulatedEye,Math.max(0,this.acc/CFG.step));
+    }
+    this.fx.upload(camera);
+    this.view.quality.blur=this.revive?Math.min(1,Math.max(0,(CFG.respawn+(this.deaths>=CFG.lives?CFG.finalHold:0)-this.revive)*.88)):0;
+    this.view.draw(Math.min(delta||0,CFG.maxFrame),!delta);
+    if(this.player.hp>0)this.weapon.draw(this.view,this.player);
+    if(blend){
+      camera.position.copy(this.simulatedEye);
+      camera.updateMatrixWorld();
+    }
+    this.ui.render(this);
   }
 }
 export const game=new Game();

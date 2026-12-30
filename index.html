@@ -34,11 +34,9 @@
     <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M5 2L22 12 5 22Z"/></symbol>
   </svg>
   <canvas id="world" aria-label="Трёхмерная арена ночного склада"></canvas>
-  <!-- nurtech-check-disable split-hero: Полноэкранный вид из игры. Пока WebGL запускается, показываем кадр из того же ракурса. -->
+  <!-- nurtech-check-disable split-hero: Панорама ангара остаётся за управлением до старта игры. -->
   <picture id="poster" aria-hidden="true">
-    <source media="(max-aspect-ratio: 2/3)" srcset="images/tall.jpg">
-    <source media="(max-aspect-ratio: 5/4)" srcset="images/square.jpg">
-    <img alt="" src="images/wide.jpg" width="1600" height="940" fetchpriority="high">
+    <img alt="" src="images/menu-01.jpg" width="1983" height="793" fetchpriority="high">
   </picture>
   <main id="menu">
     <header>
@@ -95,7 +93,7 @@
           <span>Снайперская</span>
         </button>
         <button type="button" aria-pressed="false" aria-label="Пистолет-пулемёт">
-          <svg viewBox="0 0 124 38" aria-hidden="true"><path fill-rule="evenodd" d="M10 8H48V4H53V2H56L58 4H94V3H98V5H102L105 8H112V14H105L103 16H99L103 26L95 28L91 16H89L86 21H77L76 26H75V37H67V26H65L67 16H49V13H22L18 16L15 27H9ZM78 15V19H85L87 15H83V18H81V15ZM52 9V12H64V9Z"/></svg>
+          <svg viewBox="0 0 124 38" aria-hidden="true"><path fill-rule="evenodd" d="M8 11H25L28 9H43V11H48V8H58L62 2H66V10H101L103 12H114V17H103L101 19H97L99 30H92L90 20H84Q85 28 90 34L82 37Q77 29 76 21H73L70 24H62L59 21L56 32H48L52 20H46V18H22L16 21L14 29H8ZM62 18V22H69L71 18H67V20H65V18ZM14 14V17L19 14ZM88 12V15H92V12ZM95 12V15H99V12Z"/></svg>
           <span>ПП</span>
         </button>
         <button type="button" aria-pressed="false" aria-label="Дробовик">
@@ -109,7 +107,21 @@
       <button id="finish" hidden>Завершить игру</button>
       <p id="notice" role="status"></p>
       <div class="controls">
-        <h2>Управление</h2>
+        <div class="setting-row">
+          <button type="button" id="bindings" aria-controls="bindings-map" aria-expanded="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1.5" y="5" width="21" height="14" rx="2"/><path d="M5 9h1m3 0h1m3 0h1m3 0h1M5 12h1m3 0h1m3 0h1m3 0h1M8 15h8"/></svg>
+            Управление
+            <svg class="chevron" aria-hidden="true" viewBox="0 0 16 16"><path d="m3 6 5 5 5-5"/></svg>
+          </button>
+          <label for="quality">Графика
+            <select id="quality" aria-label="Качество графики">
+              <option value="auto">Авто</option>
+              <option value="fast">Быстро</option>
+              <option value="high">Высокая</option>
+              <option value="ultra">Ультра</option>
+            </select>
+          </label>
+        </div>
         <div class="sensitivity">
           <label for="sensitivity">Чувствительность мыши</label>
           <input id="sensitivity" type="range" min="0" max="125" step="1" value="100" disabled>
@@ -118,7 +130,7 @@
             <svg aria-hidden="true"><use href="#again"/></svg>
           </button>
         </div>
-        <dl>
+        <dl id="bindings-map" hidden>
           <div><dt class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Движение</dd></div>
           <div><dt><svg><use href="#mouse"/></svg></dt><dd>Обзор</dd></div>
           <div><dt><kbd>Shift</kbd></dt><dd>Бег</dd></div>
@@ -142,6 +154,7 @@
           <div><dt><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd></dt><dd>Снаряжение</dd></div>
           <div><dt><kbd>Esc</kbd></dt><dd>Пауза</dd></div>
           <div><dt><kbd>Q</kbd></dt><dd>Основное ↔ пистолет</dd></div>
+          <div><dt><kbd id="inspectKey">F</kbd></dt><dd>Осмотр оружия</dd></div>
         </dl>
       </div>
     </section>
@@ -150,7 +163,7 @@
         <div class="best" id="champion" hidden>
           <svg aria-hidden="true"><use href="#cup"/></svg>
           <div><span id="record-label">1 место</span><bdi id="record-player"></bdi></div>
-          <b id="best"></b>
+          <span class="rank-score"><b id="best"></b><small id="best-kills"></small></span>
         </div>
         <div class="rank-heading"><h2 id="rank-title">Топ-5 игроков</h2><span id="rank-points" hidden>Очки</span></div>
         <ol id="leaders" start="2"></ol>
@@ -223,7 +236,6 @@
         const {ranking}=await import('./js/ranking.js');
         ranking.show('menu');
         await import('./js/main.js');
-        document.getElementById('poster').hidden=true;
       }catch(error){
         console.error(error);
         const button=document.getElementById('start');

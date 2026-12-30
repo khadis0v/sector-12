@@ -2,6 +2,8 @@ import * as T from 'three';
 import {dataTexture,fbm,noise} from './surfaces.js';
 import {floorHeight,slide} from './physics.js';
 import {clamp} from './config.js';
+import {Conduction} from './conduction.js';
+import {caseGeometry} from './long-gun.js';
 
 const up=new T.Vector3(0,1,0),tmp=new T.Object3D(),direction=new T.Vector3(),rgb=new T.Color();
 const forward=new T.Vector3();
@@ -62,28 +64,43 @@ export class Particles{
     this.walls=walls;
     this.brass=new Batch(scene,36,new T.CylinderGeometry(.012,.012,.07,10),
       new T.MeshStandardMaterial({roughness:.27,metalness:.78}));
+    const metal=new T.MeshStandardMaterial({roughness:.39,metalness:.54,vertexColors:true});
+    this.hulls=new Batch(scene,6,caseGeometry(true),metal);
+    this.cases=new Batch(scene,6,caseGeometry(false),metal);
+    this.hulls.contact='hull-fall';this.cases.contact='brass-fall';
     this.chip=new Batch(scene,136,new T.BoxGeometry(1,1,1),new T.MeshStandardMaterial({roughness:.7}));
     this.water=new Batch(scene,80,new T.SphereGeometry(1,6,5),
-      new T.MeshStandardMaterial({roughness:.1,emissive:0x004877}));
+      new T.MeshStandardMaterial({roughness:.1,emissive:0x002f58,transparent:true,opacity:.67,depthWrite:false}));
     this.spark=new Batch(scene,224,new T.BoxGeometry(1,1,1),
       new T.MeshBasicMaterial({transparent:true,blending:T.AdditiveBlending,depthWrite:false,toneMapped:false}));
     this.smoke=new Batch(scene,75,new T.PlaneGeometry(),smokeMaterial());
     this.density=new T.InstancedBufferAttribute(new Float32Array(this.smoke.items.length),1);
     this.smoke.mesh.geometry.setAttribute('density',this.density.setUsage(T.DynamicDrawUsage));
-    this.batches=[this.brass,this.spark,this.chip,this.smoke,this.water];
+    this.batches=[this.brass,this.cases,this.hulls,this.spark,this.chip,this.smoke,this.water];
     this.arcBuffer=new T.BufferAttribute(new Float32Array(2*9*5*3),3).setUsage(T.DynamicDrawUsage);
     const geo=new T.BufferGeometry();geo.setAttribute('position',this.arcBuffer);
     this.arc=new T.LineSegments(geo,new T.LineBasicMaterial({color:0x9feaff,transparent:true,depthWrite:false,blending:T.AdditiveBlending}));
     this.arc.frustumCulled=false;scene.add(this.arc);
+    this.conduction=new Conduction(scene,walls);
+    this.discharge=this.conduction.arcs[0];
     this.arcCenter=new T.Vector3();this.reset();
   }
   reset(){
     for(const b of this.batches)b.clear();
+    this.conduction.reset();
     this.arc.visible=false;this.arcTime=this.arcPhase=0;
   }
-  fire(camera,muzzle){
-    const shell=this.brass.emit(camera.localToWorld(new T.Vector3(.13,-.116,-.42)),0xfac168,1,3.8,9.81);
-    shell.v.set(rand(1.63,2.52),rand(1.42,2.35),rand(-.6,.1)).applyQuaternion(camera.quaternion);
+  eject(camera,velocity,pistol,manual){
+    const batch=manual==='pump'?this.hulls:manual?this.cases:this.brass;
+    const port=manual?new T.Vector3(.201,-.129,-.45):
+      pistol?new T.Vector3(.187,-.128,-.61):new T.Vector3(.13,-.116,-.42);
+    const shell=batch.emit(camera.localToWorld(port),manual?0xffffff:0xfac168,manual?.54:pistol?.48:.76,3.8,9.81);
+    shell.landed=false;
+    // Keep the shooter's momentum at ejection so a sprint can't overtake the case.
+    shell.v.set(rand(1.63,2.52),rand(1.42,2.35),rand(-.6,.1)).applyQuaternion(camera.quaternion).add(velocity);
+  }
+  fire(camera,muzzle,velocity,pistol,manual=false){
+    if(!manual)this.eject(camera,velocity,pistol);
     for(const side of [-1,1]){
       const s=this.smoke.emit(muzzle,0xb6b9b9,rand(.23,.33),rand(.31,.44),-.38);
       s.muzzle=true;s.spin=side*rand(.55,1.35);
@@ -91,37 +108,56 @@ export class Particles{
     }
   }
   burst(position,normal,kind,death=false){
-    const metal=kind==='metal',wood=kind==='wood';
+    const metal=kind==='metal',wood=kind==='wood',glass=kind==='glass';
     const count=death?42:metal?15:9;
     for(let i=0;i<count;i++){
       const bright=metal&&(i%4!==0);
-      const color=bright?(death&&i%3?0x83dcff:0xffae38):metal?0x637787:wood?0xbb844c:0x90969c;
+      const color=bright?(death&&i%3?0x83dcff:0xffae38):metal?0x637787:wood?0xbb844c:glass?(i%2?0xa9dce6:0xe6faff):0x90969c;
       const s=(bright?this.spark:this.chip).emit(position,color,
         bright?rand(.006,.018):rand(.013,death?.09:.044),rand(.18,bright?.65:1.04),9.81);
       s.v.set(drift(),drift(),drift()).addScaledVector(normal,death?.46:1.08).normalize();
       s.v.multiplyScalar(rand(1.5,bright?9:4));s.v.y+=death?2.36:.68;
       if(s.v.dot(normal)<0)s.v.reflect(normal);
-      s.splinter=wood;
+      s.splinter=wood;s.glass=glass;
     }
-    for(let i=0;i<(death?9:metal?1:4);i++){
+    for(let i=0;i<(death?9:glass?0:metal?1:4);i++){
       const s=this.smoke.emit(position,wood?0xcba77b:death?0x536573:0xb8bec3,death?1:.43,death?rand(.6,1.8):rand(.26,.64),-.51);
       s.muzzle=false;s.spin*=.07;
       s.v.set(drift()*.35,rand(.1,.77),drift()*.35).addScaledVector(normal,.25);
     }
-    if(death){this.arcTime=.34;this.arcCenter.copy(position);this.arcPhase=0;this.charged=false}
+    if(death){this.arcTime=.34;this.arcCenter.copy(position);this.arcPhase=0}
   }
-  splash(position,dir,charged){
+  fragment(p,n){
+    const piece=this.chip.emit(p,0x8495aa,.059,1.14,9.81);
+    piece.v.copy(n).multiplyScalar(1.7);piece.v.y+=1.46;
+    piece.splinter=true;piece.glass=false;
+  }
+  leak(p,critical){
+    const drop=this.water.emit(p,0x188faa,.011,.68,9.81);
+    drop.v.set(drift()*.2,-.34,drift()*.19);
+    if(critical){
+      const spark=this.spark.emit(p,0x87ddff,.01,.14,6);
+      spark.v.set(drift()*1.4,1.7,drift()*1.5);
+    }
+  }
+  splash(position,dir,wreck,conductors=[]){
     for(let i=0;i<80;i++){
-      const drop=this.water.emit(position,i%3?0x2ecbff:0xb0f9ff,rand(.009,.036),rand(.29,.72),16);
+      const drop=this.water.emit(position,i%3?0x47acff:0xd9fcff,rand(.004,.016),rand(.29,.72),16);
       drop.v.set(drift(),drift(),drift()).normalize().multiplyScalar(rand(1.7,6.1));
       drop.v.addScaledVector(dir,-1.7);drop.v.y+=1.35;
     }
+    // Only units selected by the blast visibility checks conduct the discharge.
+    for(let i=0;i<18;i++){
+      const s=this.spark.emit(position,i%3?0x44afff:0xddfaff,rand(.004,.01),rand(.14,.31),7);
+      s.v.set(drift(),drift(),drift()).normalize().multiplyScalar(rand(2,8));
+      s.v.addScaledVector(dir,-2);
+    }
     this.sound.play('splash');
     this.sound.play('discharge');
-    this.charged=true;this.arcTime=.55;this.arcPhase=0;
-    this.arcCenter.copy(position);
+    this.conduction.start(wreck,position,conductors);
   }
   tick(dt){
+    this.conduction.tick(dt);
     if(this.arcTime>0){
       this.arcTime-=dt;this.arcPhase-=dt;
       this.arc.visible=this.arcTime>0;
@@ -132,8 +168,7 @@ export class Particles{
         const c=this.arcCenter;
         for(let i=0;i<5;i++){
           let x=c.x,y=c.y,z=c.z;
-          const dx=drift()*(this.charged?1.38:.86),dz=drift()*(this.charged?1.1:.61);
-          const dy=this.charged?rand(-1.6,1.15):drift()*.85;
+          const dx=drift()*.86,dz=drift()*.61,dy=drift()*.85;
           for(let j=1;j<=9;j++){
             this.arcBuffer.setXYZ(n++,x,y,z);
             x=c.x+dx*j/9+drift()*.081;y=c.y+dy*j/9+drift()*.071;z=c.z+dz*j/9+drift()*.088;
@@ -149,7 +184,7 @@ export class Particles{
       if(s.rest)continue;
       s.v.y-=s.gravity*dt;s.angle+=s.spin*dt;
       let y=.016;
-      if(batch===this.brass){
+      if(batch===this.brass||batch.contact){
         slide(this.walls,s.p,.015,s.v.x*dt,s.v.z*dt);
         y+=floorHeight(this.walls,s.p,.013);
       }else{
@@ -159,6 +194,10 @@ export class Particles{
       if(s.p.y<y){
         s.p.y=y;
         if(batch===this.brass&&s.v.y< -1.5)this.sound.play('brass',.63);
+        if(batch.contact&&!s.landed){
+          this.sound.play(batch.contact,.55,Math.min(1,-s.v.y/5));
+          s.landed=true;
+        }
         s.v.y*=-.37;s.v.x*=.57;s.v.z*=.57;
         if(Math.abs(s.v.y)<.31)s.rest=true;
       }
@@ -166,6 +205,7 @@ export class Particles{
   }
   // Update GPU buffers once per rendered frame, irrespective of simulation substeps.
   upload(camera){
+    this.conduction.upload(camera);
     forward.set(0,0,-1).applyQuaternion(camera.quaternion);
     // Re-evaluate existing smoke as the scope opens, even mid-burst.
     const visibility=.31+.69*T.MathUtils.smoothstep(camera.fov,28,65);
@@ -197,6 +237,7 @@ export class Particles{
         }else{
           tmp.rotation.set(s.rest?Math.PI/2:s.angle,s.angle*.63,s.rest?0:s.angle*.65);
           tmp.scale.setScalar(s.size*Math.min(1,f*8));if(s.splinter)tmp.scale.y*=3.1;
+          if(s.glass){tmp.scale.z*=.13;tmp.scale.x*=1.8;rgb.multiplyScalar(1.7);}
         }
         tmp.updateMatrix();o.setMatrixAt(idx,tmp.matrix);o.setColorAt(idx++,rgb);
       }

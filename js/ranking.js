@@ -26,7 +26,7 @@ function read(){
 function newProfile(){
   const bytes=crypto.getRandomValues(new Uint8Array(32));
   const key=Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('');
-  return {key,name:'',best:-1,saved:-1};
+  return {key,name:'',best:-1,saved:-1,kills:null};
 }
 async function request(options){
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),pages?45000:8000);
@@ -67,10 +67,14 @@ class Ranking{
     try{localStorage.setItem(storageKey,JSON.stringify(this.profile))}
     catch{this.temporary=true}
   }
-  finish(score){
+  finish(score,kills){
     // Only completed three-life games qualify. Never submit the old unlimited record.
     const p=this.profile;
-    if(score>p.best){p.best=score;this.persist()}
+    if(score>p.best||(score===p.best&&p.kills==null)){
+      p.best=score;p.kills=kills;
+      if(p.saved===score)p.saved=-1;
+      this.persist();
+    }
   }
   show(mode){
     if(mode===this.mode)return;
@@ -91,6 +95,15 @@ class Ranking{
     $('score-hint').classList.toggle('error',!!error);
     this.field.setAttribute('aria-invalid',String(!!error));
   }
+  showKills(label,entry){
+    const p=this.profile;
+    // Older servers only return the score. Use the local count exclusively
+    // for the same, already accepted personal record.
+    const own=entry&&entry.name===p.name&&entry.score===p.saved&&p.saved===p.best;
+    const count=entry?.kills??(own?p.kills:null);
+    label.textContent='Убито '+(count??'—');
+    label.title=count==null?'Для этого рекорда число убийств не сохранилось':'';
+  }
   render(entries){
     // The champion and the next five places come from the same snapshot.
     const [leader,...rest]=entries.slice(0,6);
@@ -98,15 +111,21 @@ class Ranking{
     $('record-player').textContent=leader?.name??'';
     $('record-player').title=leader?.name??'';
     $('best').textContent=leader?.score??'';
+    this.showKills($('best-kills'),leader);
     // The highlighted leader already has a score, even without runners-up.
     $('rank-points').hidden=!leader;
-    const rows=rest.map(({name,score},index)=>{
+    const rows=rest.map((entry,index)=>{
+      const {name,score}=entry;
       const row=document.createElement('li');
       const place=document.createElement('span'),player=document.createElement('bdi'),points=document.createElement('b');
+      const totals=document.createElement('span'),kills=document.createElement('small');
+      totals.className='rank-score';
       place.className='rank';place.textContent=index+2;
       player.className='name';player.textContent=name;player.title=name;
       points.textContent=score;
-      row.append(place,player,points);
+      this.showKills(kills,entry);
+      totals.append(points,kills);
+      row.append(place,player,totals);
       return row;
     });
     $('leaders').replaceChildren(...rows);
@@ -122,13 +141,22 @@ class Ranking{
       if(posting){
         this.form.querySelector('button').disabled=true;this.field.disabled=true;
         const result=await request({method:'POST',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({name:p.name,score:p.best,key:p.key})});
-        p.name=result.name;p.saved=result.score;p.best=Math.max(p.best,p.saved);
+          body:JSON.stringify({name:p.name,score:p.best,kills:p.kills,key:p.key})});
+        p.name=result.name;p.saved=result.score;
+        if(result.score>p.best){p.best=result.score;p.kills=result.kills??null}
+        else if(result.score===p.best&&result.kills!=null)p.kills=result.kills;
         this.persist();this.prompt();
         this.again=p.best>p.saved;
         if(result.top){this.render(result.top);return}
       }
-      this.render(await request());
+      const entries=await request();
+      this.render(entries);
+      // An explicit null means this server has been upgraded and can accept
+      // the missing count. An older server omits the field altogether.
+      if(p.kills!=null&&p.saved===p.best&&entries.some(row=>
+          row.name===p.name&&row.score===p.best&&row.kills===null)){
+        p.saved=-1;this.again=true;
+      }
     }catch(error){
       if(posting&&error.status===400&&p.best%100!==0){
         // A running server from before variable rewards only accepts multiples of 100.

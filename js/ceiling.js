@@ -44,7 +44,10 @@ export function warehouseSteel(source){
         material.roughness=originalRoughness;
         float facing=max(0.,dot(geometryNormal,lamp.direction));
         reflectedLight.directDiffuse+=lamp.color*diffuseColor.rgb*facing*.12;
-      }`);
+      }
+      // A restrained grazing reflection separates a dark chassis from warm timber.
+      float warehouseRim=pow(1.-abs(dot(geometryNormal,geometryViewDir)),3.);
+      reflectedLight.indirectSpecular+=vec3(.108,.177,.246)*warehouseRim*(.5+.5*geometryNormal.y);`);
   };
   return mat;
 }
@@ -59,11 +62,12 @@ export function gunLighting(scene,key,rim,sky,plated){
   Object.assign(shadow.camera,{left:-.87,right:.87,bottom:-.87,top:.87,near:1,far:16});
   shadow.normalBias=.0011;shadow.bias=-.00009;
   scene.add(key.target);
-  let active=false;
+  const lastDirection=new T.Vector3(),lastPosition=new T.Vector3(),lastPose=new T.Quaternion();
+  let active=false,previousModel=null,updated=-1;
   return (view,model,compact)=>{
     if(!compact){
       if(!active)return;
-      active=false;key.castShadow=false;key.target.position.set(0,0,0);
+      active=false;previousModel=null;key.castShadow=false;key.target.position.set(0,0,0);
       key.position.set(-5,6,1);key.intensity=2.1;rim.position.set(6,5,-4);rim.intensity=2;
       sky.position.set(0,1,0);sky.intensity=1.56;
       scene.environment=standard;scene.environmentIntensity=.82;scene.environmentRotation.set(0,0,0);
@@ -80,7 +84,17 @@ export function gunLighting(scene,key,rim,sky,plated){
     key.position.copy(dir).normalize().multiplyScalar(7).applyQuaternion(inverse).add(key.target.position);
     key.intensity=1.15+weight*8.8;
     key.castShadow=true;
-    view.renderer.shadowMap.needsUpdate=true;
+    // The weapon has its own isolated shadow map. Reuse it for tiny idle
+    // movements, but immediately refresh on handling, camera turns and recoil.
+    const time=view.dust.value,age=time-updated;
+    if(previousModel!==model||age<=0||age>=(view.quality.ao?1/30:1/20)||
+      lastDirection.distanceToSquared(key.position)>.0009||
+      lastPosition.distanceToSquared(key.target.position)>.000006||
+      Math.abs(lastPose.dot(model.quaternion))<.999998){
+      lastDirection.copy(key.position);lastPosition.copy(key.target.position);lastPose.copy(model.quaternion);
+      updated=time;previousModel=model;
+      view.renderer.shadowMap.needsUpdate=true;
+    }
     rim.position.set(6,5,-4).applyQuaternion(inverse);rim.intensity=2.9;
     sky.position.set(0,1,0).applyQuaternion(inverse);sky.intensity=.72+weight*.61;
     scene.environment=plated;scene.environmentIntensity=.54+.53*weight;

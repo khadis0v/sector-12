@@ -2,21 +2,55 @@ import * as T from 'three';
 import {trace} from './physics.js';
 import {CFG} from './config.js';
 
-// Only count crates in front of the first robot or solid impact. Resolve the
-// entire shot before applying damage so a kill never exposes a second target.
+// The view model is drawn with its own projection. Use a world-space stock
+// and barrel for collisions, independent of render rate and weapon animation.
+function stock(g,from){
+  const {zoom}=g.player,{camera}=g.view;
+  return from.set(.185*(1-zoom),-.205+.116*zoom,-.05).applyQuaternion(camera.quaternion).add(camera.position);
+}
+export function barrel(g,from,forward){
+  const {obstacles,camera}=g.view;
+  stock(g,from);
+  camera.getWorldDirection(forward);
+  return trace(obstacles,from,forward,null,.032);
+}
+
+// Use the sight ray for the intended impact. Then trace the actual line from
+// the stock through the muzzle to that point. A crate just below the camera
+// or a container next to the right shoulder can intercept that second ray.
 export function cast(g,dir){
   const {obstacles,camera}=g.view;
+  const origin=camera.position;
+  const stop=trace(obstacles,origin,dir,[]);
+  const target=g.enemies.closest(origin,dir,stop);
+  const range=target?.dist??stop;
+  const from=stock(g,new T.Vector3());
+  const flight=origin.clone().addScaledVector(dir,range).sub(from);
+  const reach=flight.length();
+  flight.normalize();
   const woodHits=[];
-  const stop=trace(obstacles,camera.position,dir,woodHits);
-  const victim=g.enemies.closest(camera.position,dir,stop);
-  const end=victim?.dist??stop;
-  let layers=0,limit=stop;
+  const barrier=trace(obstacles,from,flight,woodHits);
+  // Another body can cross the barrel line even when it misses the
+  // crosshair. Exclude the intended target to preserve its exact hit zone.
+  const blocker=target&&g.enemies.list.length>1
+    ?g.enemies.closest(from,flight,Math.min(reach,barrier),target.bot):null;
+  const end=blocker?.dist??Math.min(reach,barrier);
+  const victim=blocker??(target&&barrier>=reach-1e-5?target:null);
+  let layers=0,limit=end;
   for(const distance of woodHits){
     if(distance>=end)continue;
     layers++;
     limit=Math.min(limit,distance);
   }
-  return {dir,limit,victim,layers};
+  const ray={dir,from,flight,limit,victim,layers,end};
+  if(victim&&g.weapon.spec.sample==='precision'){
+    const second=g.enemies.closest(from,flight,barrier,victim.bot);
+    if(second&&second.dist>end){
+      ray.exit={dir:flight,from,flight,limit:barrier,victim:second,end:second.dist,
+        layers:woodHits.filter(d=>d<second.dist).length,power:.62};
+    }
+  }
+  return ray;
 }
 
 export function pelletPower(distance){
@@ -38,7 +72,7 @@ export function pelletMultiplier(hit,primary){
 function sample(g,bot,spread,inverse,first){
   const {camera}=g.view;
   const v=new T.Vector3();
-  for(const height of [1.48,1.1,1.98,.65]){
+  for(const height of [1.48,1.76,1.66,1.1,1.98,.65]){
     v.copy(bot.pos);v.y+=height;
     v.sub(camera.position).applyQuaternion(inverse);
     if(v.z>=0)continue;
@@ -57,8 +91,9 @@ function sample(g,bot,spread,inverse,first){
   }
 }
 
-export function buckshot(g,{pellets,spread}){
+export function buckshot(g,{pellets,spread},cone=spread){
   const {camera}=g.view;
+  spread=cone;
   const roll=(Math.random()-.5)*.14;
   const c=spread*Math.cos(roll),s=spread*Math.sin(roll);
   const flip=Math.random()<.5?-1:1;

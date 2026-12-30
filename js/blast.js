@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {clear,floorHeight,trace} from './physics.js';
 
-export const blastRadius=4, fuseSeconds=.35;
+export const blastRadius=6, lethalRadius=2, stunRadius=4, fuseSeconds=.35;
 const segments=96, lifetime=.42;
 const directions=Array.from({length:segments},(_,i)=>{
   const angle=i*2*Math.PI/segments;
@@ -27,13 +27,10 @@ export class ElectricBlast{
     this.remaining=0;
     this.wave.visible=false;
   }
-  impact(g,bot){
-    const {shell,halo}=this.grenade;
-    if(bot)return this.detonate(g,bot);
+  arm(){
+    if(this.remaining>0)return;
     this.remaining=fuseSeconds;
-    shell.visible=true;
-    halo.material.opacity=1;
-    g.sound.play('metal',0,.52);
+    this.grenade.halo.material.opacity=1;
   }
   tick(dt,g){
     if(this.remaining>0){
@@ -42,27 +39,37 @@ export class ElectricBlast{
       if(this.remaining<1e-8)this.detonate(g);
     }else if(this.wave.visible)this.animate(dt);
   }
-  detonate(g,direct){
+  detonate(g){
     const {shell,direction}=this.grenade,p=shell.position;
     const {enemies,view}=g;
     this.remaining=0;
-    shell.visible=false;
+    this.grenade.flying=shell.visible=false;
     // Test the nearest height on the robot. A floor hit reaches its feet,
     // but neither crates nor container walls conduct through their far side.
-    const victims=enemies.list.filter(bot=>{
-      if(bot.hp<=0||bot.ghost>0||!bot.root.visible)return false;
-      if(bot===direct)return true;
+    let first=null;
+    const conductors=[];
+    view.room.disturb(p,2.1);
+    enemies.hearNoise(p,'blast');
+    for(const bot of enemies.list.slice()){
+      if(bot.hp<=0||bot.ghost>0||!bot.root.visible)continue;
       const q=this.target.copy(bot.pos);
       q.y=T.MathUtils.clamp(p.y,q.y,q.y+1.9);
-      if(p.distanceToSquared(q)>blastRadius*blastRadius)return false;
+      const d=p.distanceTo(q);
+      if(d>blastRadius)continue;
       q.y=Math.max(q.y,bot.pos.y+.15);
-      return clear(view.obstacles,p,q);
-    });
-    // damage removes its target from the active list.
-    for(const bot of victims)enemies.damage(bot,g,false,bot.hp,'grenade');
-    if(victims.length)g.weapon.hit=.13;
-    const first=direct||victims[0];
-    g.fx.splash(p,direction,first?enemies.wrecks.pool[first.id-1].model:null);
+      if(!clear(view.obstacles,p,q))continue;
+      bot.warning=bot.remaining=0;bot.locked=bot.tracking=false;bot.melee=null;
+      if(d<=stunRadius){
+        bot.stun=2;
+        const impulse=q.clone().sub(p).normalize();
+        enemies.damage(bot,g,false,d<=lethalRadius?bot.hp:2,'grenade',{dir:impulse});
+        g.weapon.hit=.13;
+      }else bot.blind=Math.max(bot.blind,.72+.44*(blastRadius-d));
+      conductors.push(bot.hp?bot.root:enemies.wrecks.pool[bot.id-1].model);
+      if(!first||!bot.hp)first=bot;
+    }
+    const target=first?.hp?first.root:first?enemies.wrecks.pool[first.id-1].model:null;
+    g.fx.splash(p,direction,target,conductors);
     g.effects.light(p,0x449eff,42,.27);
     const center=this.wave.position.copy(p);
     center.y=floorHeight(view.obstacles,p,.01)+.026;

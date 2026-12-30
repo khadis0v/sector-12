@@ -1,12 +1,12 @@
 import * as T from 'three';
-import {group,box,bake,solid} from './mesh.js';
+import {group,box,bake,solid,link} from './mesh.js';
 import {paint} from './materials.js';
 import {random} from './config.js';
 
 const V=T.Vector3,forward=new V(0,0,1),across=new V(1,0,0),up=new V(0,1,0);
 const smooth=T.MathUtils.smoothstep;
-export const hide=0x242726,leather=0x3c403c,cloth=0x676b60,seam=0xaaa593,
-  reinforcement=0x151818,edge=0x646860,webbing=0x51564c,sleeve=0x393e3b;
+export const hide=0x181d21,leather=0x282e32,cloth=0x353c3e,seam=0x979e99,
+  reinforcement=0x101419,edge=0x555d5d,webbing=0x344044,sleeve=0x343d43;
 
 // Each ring is [x,y,z,half width,half depth]. The two radii let the glove
 // flatten against a handle and broaden over the knuckles and the heel.
@@ -47,19 +47,29 @@ export function fabric(){
     for(let y=0;y<h;y++)for(let x=0;x<w;x++){
       const i=4*(y*w+x);
       const thread=((x+2*(y>>2))%4)*4+y%4;
-      const shade=weave[thread]+(rng()-.5)*55;
+      const ripstop=x%35<2||y%35<2;
+      const shade=weave[thread]+(rng()-.5)*61+(ripstop?43:0)+10*Math.sin(x*.52+y*.32);
       pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=shade;
       pixels.data[i+3]=255;
     }
     c.putImageData(pixels,0,0);
   });
-  textile=new T.MeshStandardMaterial({map,bumpMap:map,bumpScale:.0011,roughness:.8,vertexColors:true});
+  textile=new T.MeshStandardMaterial({map,bumpMap:map,bumpScale:.0026,roughness:.835,vertexColors:true});
+  // Leather and knuckle guards catch smaller, tighter highlights than the cloth.
+  textile.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
+      #include <roughnessmap_fragment>
+      float guard=1.-smoothstep(.012,.036,vColor.r);
+      float grain=texture2D(map,vMapUv).g;
+      roughnessFactor=mix(.88,.52,guard)+.073*(grain-.55);
+    `);
+  };
   return textile;
 }
 
 // One render batch for each hand and sleeve. Tight grain on the leather
 // and pads, coarse weave on the back of the hand and nylon webbing.
-const grain=new Map([[cloth,3.2],[webbing,3.8],[sleeve,5.4],[hide,11],[reinforcement,14]]
+const grain=new Map([[cloth,3.2],[webbing,3.8],[sleeve,2.85],[hide,11],[reinforcement,14]]
   .map(([tint,density])=>[Math.fround(new T.Color(tint).r),density]));
 export function sew(root,material=fabric()){
   bake(root);
@@ -158,6 +168,10 @@ function glove(mat,trigger,open=false){
       tips.applyMatrix4(tip);
     }
     loft(root,i%2?0x303439:leather,finger);
+    // Soft compression bands at the bases of the first and second phalanges.
+    for(const z1 of [-.055,-.044,-.033]){
+      box(root,reinforcement,.103,y,z1,.006,r*1.36,.005,.002,.07,.07);
+    }
     // Padded knuckles, articulated flex grooves and an abrasion strip.
     pad(root,.117,y,-.034+z,r*1.8,.072,0,1.71,Math.PI/2);
     for(let j=0;j<4;j++)box(root,seam,.116,y-r*.73,-.054+j*.012+z,.003,.002,.006,.001);
@@ -185,6 +199,16 @@ function glove(mat,trigger,open=false){
     [-.017,-.014,.133,.066,.045],[.017,-.021,.142,.058,.035],
     [.04,-.026,.144,.041,.018]
   ],up,20);
+  for(let i=0;i<8;i++){
+    box(thumb,seam,-.125,.091,.001+.007*i,.003,.002,.004);
+    box(thumb,edge,-.12,.065,.001+.007*i,.002,.002,.004);
+  }
+  for(const s of [-1,1]){
+    for(let i=0;i<7;i++){
+      const t=i/7;
+      box(root,edge,.077-.043*t,s*.094-.013,.012+t*.103,.015,.007,.006,.003,.34);
+    }
+  }
   // Stitched back panel, followed by the curved reinforcement at the wrist.
   loft(root,cloth,[
     [.122,.003,-.016,.081,.009],[.126,0,.004,.09,.015],
@@ -209,13 +233,49 @@ function jacket(mat){
   // produce creases that pick up light from above while the weapon moves.
   const bands=(color,data,wrinkle=0)=>loft(root,color,data.map(([z,r])=>[0,0,z,r,.94*r]),across,24,wrinkle);
   bands(hide,[[-.055,.067],[-.037,.084],[.034,.093],[.08,.099],[.113,.09]]);
-  bands(sleeve,[[.076,.092],[.105,.108],[.118,.119],[.136,.117],[.151,.108],
-    [.174,.122],[.221,.126],[.244,.111],[.254,.124],[.268,.119],
-    [.31,.128],[.357,.132],[.372,.118],[.386,.137],[.445,.132],
-    [.518,.141],[.554,.13],[.569,.14],[.655,.143],[.839,.153],[1.18,.156]],.097);
+  // Bias-cut fabric. A continuous sleeve with asymmetric dart folds, seams
+  // and a double row of stitches, all following the deformed cloth.
+  const sides=48,rows=76,vertices=[],colors=[],faces=[];
+  const base=new T.Color(sleeve);
+  function point(z,a,d=0){
+    const s=Math.sin(6.6*z+1.3*a),t=z+.02*Math.sin(a*2+z*13)+.01*s;
+    const gather=.38+.62*Math.exp(-2.2*(z-.1));
+    const fold=Math.sin(t*56+.9*Math.cos(a*3))+.48*Math.sin(t*112+.6*Math.sin(a*4));
+    const radius=.093+.053*(1-Math.exp(-4.2*(z-.08)))+
+      gather*(.013*fold+.008*Math.cos(a*5+z*19))+.004*Math.sin(3*a+z*7)+d;
+    return [radius*Math.cos(a),.92*radius*Math.sin(a),z,.92+gather*(.155*fold+.08*s)];
+  }
+  const zs=[];
+  for(let i=0;i<=rows;i++){
+    const z=.072+1.1*(i/rows)**1.39;zs.push(z);
+    for(let j=0;j<sides;j++){
+      const [x,y,,shade]=point(z,j*Math.PI*2/sides);
+      vertices.push(x,y,z);colors.push(base.r*shade,base.g*shade,base.b*shade);
+      const u=i*sides+j,v=i*sides+(j+1)%sides;
+      if(i)faces.push(u-sides,v-sides,u,u,v-sides,v);
+    }
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  geo.setAttribute('uv',new T.Float32BufferAttribute(new Float32Array(vertices.length*2/3),2));
+  geo.setIndex(faces);geo.computeVertexNormals();
+  root.add(new T.Mesh(geo,solid));
+  for(const a of [.9,2.32,4.2]){
+    for(let i=1;i<=rows&&zs[i]<.71;i++){
+      const at=(z,k,d)=>point(z,a+.13*Math.sin(8*z)+k,d).slice(0,3);
+      link(root,leather,at(zs[i-1],0,.001),at(zs[i],0,.001),.0037);
+      if(zs[i]>.112)for(const k of [-.062,.062])link(root,0x69716e,
+        at(zs[i-1],k,.002),at(.37*zs[i-1]+.63*zs[i],k,.002),.00082,.0016);
+    }
+  }
   bands(reinforcement,[[.013,.093],[.018,.102],[.099,.107],[.105,.099]]);
   bands(webbing,[[.024,.103],[.028,.105],[.087,.108],[.094,.106]]);
   strap(root,.108,.059);
+  for(let j=0;j<68;j++){
+    const a=2*Math.PI*j/68;
+    for(const z of [.02,.098])box(root,0x848782,-Math.sin(a)*.114,Math.cos(a)*.114,z,.006,.002,.002,0,0,0,a);
+  }
   return sew(root,mat);
 }
 
@@ -228,7 +288,7 @@ const rifle={
   magazine:[-.214,-.036,.91,1,1.26]
 };
 const grips={
-  carbine:rifle,precision:rifle,
+  carbine:rifle,precision:{...rifle,magazine:[-.154,0,.94,.93,1.26]},
   compact:{
     trigger:[-.178,-.167,-.136,1.05,1.13,1.19],
     support:[-.158,-.592,.142,.99,1.15,.99],
@@ -237,7 +297,7 @@ const grips={
   pump:{
     trigger:[-.143,.08,-.25,.95,.85,.96],
     support:[-.059,0,-Math.PI/2,1.13,1.2,1.26],
-    magazine:[-.099,0,1.13,.91,1.4]
+    magazine:[-.092,.148,.82,.87,.94]
   },
   sidearm:{
     trigger:[-.156,.095,-.197,.95,.94,1.09],
@@ -259,7 +319,18 @@ export class FirstPersonHands{
     this.mount=group(this.root);
     this.mount.matrixAutoUpdate=false;
     this.right=glove(mat,true);
+    const index=this.right.children[0];
+    this.triggerGeometry=index.geometry;
+    // Flex only the distal part of the index finger inside the trigger guard.
+    const tip=index.geometry.attributes.position.clone();
+    for(let i=0;i<tip.count;i++){
+      const bend=smooth(tip.getY(i),.091,.119)*smooth(-tip.getZ(i),.065,.128);
+      tip.setZ(i,tip.getZ(i)+.016*bend);
+    }
+    index.geometry.morphAttributes={position:[tip]};
+    index.updateMorphTargets();
     this.left=glove(mat,false);
+    this.closedGeometry=this.left.children[0].geometry.clone();
     const open=glove(mat,false,true).children[0].geometry;
     const support=this.left.children[0];
     support.geometry.morphAttributes={
@@ -276,11 +347,48 @@ export class FirstPersonHands{
     this.leftSleeve=this.rightSleeve.clone();
     this.root.add(this.rightSleeve,this.leftSleeve);
     this.temp=new V();
+    this.releasePosition=new V();
+    this.releaseRotation=new T.Quaternion();
     this.root.visible=false;
+  }
+  startSwitch(){
+    this.releasePosition.copy(this.left.position);
+    this.releaseRotation.copy(this.left.quaternion);
+    this.openAmount=this.fingers[0];
+  }
+  changeGrip(w){
+    if(!this.left.visible||!w.drawTime)return;
+    const hand=this.left,t=w.motion.reach;
+    if(w.stowing){
+      hand.position.copy(this.releasePosition);
+      hand.quaternion.copy(this.releaseRotation);
+      this.fingers[0]=this.openAmount+(1-this.openAmount)*smooth(t,0,.4);
+    }else this.fingers[0]=smooth(t,0,.4);
+    // Let go before the gun drops, meet the incoming fore-end with open fingers.
+    hand.position.x-=.206*t;
+    hand.position.y-=.185*t;
+    hand.position.z+=.178*t;
+    hand.rotateZ(-.32*t);
+    hand.rotateY(.24*t);
   }
   holdGun(w){
     const {trigger,support,magazine}=grips[w.spec.sample];
     fit(this.right,trigger,1);
+    const finger=this.right.children[0];
+    finger.geometry=this.triggerGeometry;
+    finger.morphTargetInfluences[0]=1-smooth(w.shotAge,.024,.126);
+    if(w.spec.sample==='precision'&&w.shotAge<.95){
+      const t=w.shotAge,grasp=smooth(t,.048,.193)-smooth(t,.79,.94);
+      const hand=this.right;
+      if(grasp>.45)hand.children[0].geometry=this.closedGeometry;
+      w.bolt.updateMatrix();
+      this.temp.set(.152,-.089,.072).applyMatrix4(w.bolt.matrix);
+      this.temp.y-=.022;
+      hand.position.lerp(this.temp,grasp);
+      hand.scale.multiplyScalar(1-.12*grasp);
+      hand.position.x+=.052*Math.sin(Math.PI*grasp);
+      hand.rotation.z=grasp*(.36+w.bolt.rotation.z*.43);
+    }
     const hand=this.left;
     const p=1-w.reload/w.spec.reload;
     const reach=smooth(p,.01,.16)-smooth(p,.71,.9);
@@ -318,15 +426,15 @@ export class FirstPersonHands{
     const wrist=arm.position;
     wrist.set(.059,-.052,.124);
     wrist.applyMatrix4(hand.matrixWorld);
-    const dir=this.temp.set(side<0?-.69:.78,-.87,-.12).sub(wrist).normalize();
+    const dir=this.temp.set(side<0?-.59:.71,-.785,-.035).sub(wrist).normalize();
     arm.quaternion.setFromUnitVectors(forward,dir);
-    arm.scale.set(.75,.75,.91);
+    arm.scale.set(.706,.71,.91);
   }
   pose(w){
     const model=w.held;
     // During a switch the selected slot already points to the next weapon.
     // Keep the outgoing grip in place until the previous item is lowered.
-    if(model===w.model){
+    if(!w.stowing){
       this.root.visible=!w.spec.syringe;
       if(!this.root.visible)return;
       this.throwing.visible=!!w.spec.grenade;
@@ -335,6 +443,7 @@ export class FirstPersonHands{
       else this.holdGun(w);
     }
     if(!this.root.visible)return;
+    this.changeGrip(w);
     model.updateWorldMatrix(true,false);
     this.mount.matrix.copy(model.matrixWorld);
     this.mount.updateWorldMatrix(false,true);

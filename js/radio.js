@@ -7,7 +7,7 @@ const intercom={level:.84,hz:4900,pan:0};
 const sides=['pincer','around','flank'];
 const commands=[...sides,'exit','rush','cover','lost','noise','attack'];
 const wins=['skin','fools','scrap','failed','iron','over','deleted','bot','target','reboot'].map(k=>'win-'+k);
-const ready=b=>b?.hp>0&&b.ghost<=0&&b.root.visible;
+const ready=b=>b?.hp>0&&b.ghost<=0&&b.root.visible&&!b.stun;
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 
 // Decode separate utterances in a small queue. A missing file can't silence
@@ -19,7 +19,7 @@ export function loadSpeech(ctx,buffers){
     while(queue.length){
       const key=queue.shift();
       try{
-        const res=await fetch(new URL('../audio/radio/'+key+'.mp3?v=2033b',import.meta.url));
+        const res=await fetch(new URL('../audio/radio/'+key+'.mp3?v=2033c',import.meta.url));
         if(res.ok)buffers[key]=await ctx.decodeAudioData(await res.arrayBuffer());
       }catch{ /* Missing or unsupported clip. */ }
     }

@@ -1,236 +1,267 @@
 import * as T from 'three';
-import {box,cyl,group,bake,panel} from './mesh.js';
+import {group,box,cyl,panel} from './mesh.js';
 import {paint} from './materials.js';
+import {plate,slot,turn,finish,driver} from './gun-mesh.js';
 
-const halfPi=Math.PI/2,unit=.00126;
-// Dimensions in the side elevation. The muzzle centre is (170,212).
-const height=y=>.07+(212-y)*unit;
-const depth=x=>(x-820)*unit;
-function drawing(parent,x=0,y=0){
-  const g=group(parent,0,height(y)-parent.position.y,depth(x)-parent.position.z);
-  g.scale.setScalar(unit);
-  return g;
+const q=Math.PI/2,sides=[-1,1];
+const eyeHeight=.307,eyeZ=-.123;
+
+function finishes(m){
+  const coat=(color,roughness,metalness=.78)=>{
+    const mat=m.frame.clone();
+    mat.envMap=null;mat.color.setHex(color);
+    mat.normalScale.set(.35,.35);
+    mat.roughness=roughness;mat.metalness=metalness;
+    return mat;
+  };
+  return {
+    shell:coat(0x707880,1.3),steel:coat(0x51575c,1.26,.86),
+    edge:coat(0x9a9d9a,1.06,.92),oxide:coat(0x373d42,1.55),
+    grip:coat(0x333635,2.1,.14),recess:coat(0x11151a,1.74,.35),
+    brass:coat(0xc89346,1.22,.7)
+  };
 }
 
-// Bevel a closed silhouette, then turn its thickness across the receiver.
-function plate(g,material,points,width,bevel=2,side=0){
-  const outline=new T.Shape(points.map(([x,y])=>new T.Vector2(x,-y)));
-  const geo=new T.ExtrudeGeometry(outline,{depth:width,bevelSegments:2,
-    bevelEnabled:bevel>0,bevelThickness:bevel,bevelSize:bevel,curveSegments:2});
-  const piece=new T.Mesh(geo,material);
-  piece.rotation.y=-halfPi;piece.position.x=side+width*.5;g.add(piece);
+function stencil(width,height,draw){
+  return new T.MeshStandardMaterial({map:paint(width,height,draw),transparent:true,
+    depthWrite:false,roughness:.72});
 }
-function block(g,mat,x,y,length,h,w,r=1,side=0,tilt=0){
-  return box(g,mat,side,-y,x,w,h,length,r,tilt);
+
+// The window follows the same curved profile as the stepped metal bezel.
+// Keep the middle of the coating clear so targets retain their contrast.
+function windowShape(rx,ry){
+  const s=new T.Shape();
+  s.moveTo(-.64*rx,-ry);s.lineTo(.64*rx,-ry);
+  s.bezierCurveTo(.845*rx,-ry,rx,-.69*ry,rx,.02*ry);
+  s.bezierCurveTo(rx,.97*ry,.84*rx,ry,0,ry);
+  s.bezierCurveTo(-.84*rx,ry,-rx,.97*ry,-rx,.02*ry);
+  s.bezierCurveTo(-rx,-.69*ry,-.845*rx,-ry,-.64*rx,-ry);
+  return s;
 }
-function pin(g,mat,x,y,r,w,side=0){
-  cyl(g,mat,side,-y,x,r,w,0,0,halfPi,12);
+
+function reflex(g,c){
+  const {oxide,recess,steel,shell,grip,brass}=c;
+  const optic=group(g,0,eyeHeight,eyeZ);
+  function frame(mat,w,h,u,v,z,d,bevel){
+    const s=windowShape(w,h);
+    s.holes.push(windowShape(u,v));
+    const geo=new T.ExtrudeGeometry(s,{depth:d,bevelEnabled:true,
+      bevelSize:bevel,bevelThickness:bevel,bevelSegments:1,curveSegments:9});
+    const mesh=new T.Mesh(geo,mat);mesh.position.z=z;optic.add(mesh);
+  }
+  frame(oxide,.109,.089,.098,.078,-.021,.042,.0018);
+  frame(steel,.107,.087,.102,.082,.021,.002,.00065);
+  frame(recess,.099,.079,.095,.075,-.011,.023,.0007);
+  frame(steel,.096,.076,.0945,.0745,.011,.001,.00025);
+  const lens=new T.ShapeGeometry(windowShape(.096,.076),12);
+  const {position:p,uv}=lens.attributes;
+  for(let i=0;i<p.count;i++)uv.setXY(i,.5+p.getX(i)/.192,.5+p.getY(i)/.152);
+  const coating=paint(512,512,ctx=>{
+    const tint=ctx.createRadialGradient(256,260,45,256,258,300);
+    tint.addColorStop(0,'rgba(76,166,181,.018)');
+    tint.addColorStop(.58,'rgba(43,126,150,.065)');
+    tint.addColorStop(.78,'rgba(15,77,115,.21)');
+    tint.addColorStop(1,'rgba(10,26,47,.65)');
+    ctx.fillStyle=tint;ctx.fillRect(0,0,512,512);
+    const glare=ctx.createLinearGradient(0,0,152,196);
+    glare.addColorStop(0,'rgba(209,255,255,.35)');
+    glare.addColorStop(.68,'rgba(190,234,255,.08)');
+    glare.addColorStop(.7,'rgba(159,222,255,.01)');
+    glare.addColorStop(1,'rgba(190,234,255,0)');
+    ctx.fillStyle=glare;ctx.fillRect(0,0,512,512);
+  });
+  const glass=new T.Mesh(lens,new T.MeshBasicMaterial({map:coating,transparent:true,
+    depthWrite:false,toneMapped:false,side:T.DoubleSide,forceSinglePass:true}));
+  optic.add(glass);
+
+  // Contoured feet straddle a recessed emitter, with a notched elevation wheel.
+  box(g,oxide,0,.175,-.06,.147,.038,.249,.005);
+  box(g,recess,0,.195,-.06,.153,.008,.237,.002);
+  plate(g,grip,[[-.169,.199],[.058,.199],[.058,.219],[.041,.232],[-.16,.232]],.155,.004);
+  for(const s of sides){
+    plate(g,grip,[[-.157,.19],[.048,.19],[.039,.225],[-.047,.232],
+      [-.1,.258],[-.149,.258]],.021,.003,s*.077);
+    driver(g,c,s*.089,.228,-.118,.012);
+    box(g,steel,s*.075,.167,-.055,.022,.031,.208,.004);
+    for(const z of [-.133,.02]){
+      cyl(g,recess,s*.087,.17,z,.019,.009,0,0,q,16);
+      cyl(g,shell,s*.095,.17,z,.015,.013,0,0,q,6);
+      cyl(g,recess,s*.102,.17,z,.007,.002,0,0,q,6);
+    }
+    for(let i=0;i<5;i++)box(g,recess,s*.09,.213,-.069+.013*i,.003,.021,.005,0,-.27);
+    cyl(g,recess,s*.062,.211,.059,.009,.006,q,0,0,16);
+    cyl(g,shell,s*.062,.211,.063,.006,.003,q,0,0,12);
+    cyl(g,recess,s*.062,.211,.065,.003,.001,q,0,0,6);
+  }
+  box(g,recess,0,.228,-.084,.089,.019,.062,.007);
+  box(g,oxide,0,.233,-.082,.071,.011,.047,.004);
+  box(g,recess,0,.239,-.082,.026,.002,.012,.001);
+  const z=-.008;
+  cyl(g,recess,0,.234,z,.042,.006,0,0,0,36);
+  cyl(g,oxide,0,.238,z,.036,.006,0,0,0,40);
+  cyl(g,steel,0,.242,z,.029,.003,0,0,0,32);
+  box(g,recess,0,.2435,z,.006,.001,.047,0,0,-.79);
+  for(let i=0;i<26;i++){
+    const a=2*Math.PI*i/26;
+    box(g,i===0?brass:shell,.033*Math.sin(a),.242,z+.033*Math.cos(a),
+      .002,.002,i%2?.003:.006,0,0,a);
+  }
+  const print=stencil(512,96,ctx=>{
+    ctx.fillStyle='#efeadd';ctx.font='bold 59px monospace';ctx.fillText('S12',29,69);
+    ctx.fillStyle='#d5a967';ctx.fillRect(171,21,6,53);
+    ctx.fillStyle='#d7d9d4';ctx.font='54px monospace';ctx.fillText('RFX-9',213,69);
+    for(let i=0;i<3;i++)ctx.fillRect(406+i*17,29,7,31);
+  });
+  panel(g,print,0,.209,.0624,.09,.017);
+  return glass.material;
 }
-// Project each face along its dominant axis. A single scale keeps the scratches
-// the same size across angled extrusions, tiny latches and the long stock.
-function finish(part){
-  bake(part);
-  for(const mesh of part.children){
-    if(mesh.material.transparent)continue;
-    const {position:p,normal:n,uv}=mesh.geometry.attributes;
-    for(let i=0;i<p.count;i+=3){
-      let x=0,y=0,z=0;
-      for(let j=i;j<i+3;j++){x+=n.getX(j);y+=n.getY(j);z+=n.getZ(j)}
-      const end=Math.abs(z)>Math.max(Math.abs(x),Math.abs(y));
-      const top=!end&&Math.abs(y)>Math.abs(x);
-      for(let j=i;j<i+3;j++){
-        const u=end?p.getX(j):p.getZ(j),v=top?p.getX(j):p.getY(j);
-        uv.setXY(j,u*2.15,v*2.15);
-      }
+
+function body(g,c){
+  const {shell,steel,oxide,recess,grip,brass,edge}=c;
+  // S12 compact receiver, tapered lower and a slim telescoping shoulder stock.
+  plate(g,shell,[[-.492,.017],[-.492,.099],[-.456,.134],[.095,.134],[.134,.099],
+    [.134,.023],[.083,-.006],[-.198,-.006],[-.231,.008]],.128,.006);
+  cyl(g,steel,0,.108,-.163,.041,.533,q,0,0,24);
+  plate(g,oxide,[[-.479,.019],[.11,.019],[.078,-.027],[-.124,-.027],[-.201,-.072],
+    [-.232,-.069],[-.276,-.045],[-.327,-.045],[-.341,-.102],[-.478,-.087]],.113,.004);
+  plate(g,steel,[[-.489,-.06],[-.325,-.076],[-.335,-.106],[-.49,-.091]],.129,.003);
+  plate(g,grip,[[-.226,-.046],[-.114,-.033],[-.094,-.073],[-.119,-.107],[-.087,-.277],
+    [-.075,-.308],[-.194,-.319],[-.215,-.183],[-.225,-.12]],.103,.006);
+  plate(g,steel,[[-.334,-.057],[-.327,-.052],[-.31,-.123],[-.231,-.123],
+    [-.207,-.093],[-.198,-.114],[-.222,-.137],[-.321,-.137]],.03,.002);
+  plate(g,recess,[[-.27,-.042],[-.248,-.045],[-.246,-.086],[-.267,-.11],
+    [-.278,-.107],[-.263,-.087]],.018,.001);
+  for(let i=0;i<8;i++)box(g,oxide,0,-.157-i*.018,-.165+i*.002,.114,.008,.105,.002,-.095);
+  // Raised rail with profiled teeth and chamfered end cap.
+  box(g,recess,0,.133,-.184,.086,.036,.555,.003);
+  for(let i=0;i<18;i++)box(g,steel,0,.151,-.446+i*.031,.096,.014,.021,.0015);
+  box(g,oxide,0,.072,.126,.154,.122,.048,.009);
+  box(g,recess,0,.077,.152,.106,.066,.013,.004);
+  box(g,steel,0,.078,.159,.079,.049,.008,.003);
+  for(let j=0;j<4;j++)box(g,oxide,0,.064+j*.009,.164,.063,.004,.004);
+  box(g,oxide,0,.123,.105,.141,.044,.062,.007,-.17);
+  box(g,grip,0,.138,.087,.108,.031,.065,.005);
+  for(let i=-3;i<=3;i++)box(g,steel,i*.013,.142,.118,.007,.024,.007,0,-.17);
+  for(const s of sides){
+    cyl(g,recess,s*.05,.118,.123,.012,.025,q,0,0,16);
+    cyl(g,edge,s*.05,.118,.136,.007,.004,q,0,0,12);
+    cyl(g,recess,s*.05,.118,.139,.004,.003,q,0,0,6);
+    // Sliding channel, fire selector and registration marks.
+    box(g,recess,s*.069,.053,-.207,.006,.029,.384,.002);
+    box(g,steel,s*.073,.054,-.218,.004,.014,.338,.001);
+    for(const z of [-.445,-.371,-.11,.084])driver(g,c,s*.07,.029,z,.009);
+    driver(g,c,s*.063,-.045,-.445,.012);
+    cyl(g,recess,s*.063,-.014,-.154,.02,.012,0,0,q,18);
+    box(g,steel,s*.074,-.005,-.135,.018,.016,.06,.003,-.44);
+    for(let i=0;i<3;i++)box(g,brass,s*.065,-.015,-.09+i*.009,.003,.012,.004);
+    box(g,steel,s*.062,.008,.302,.027,.049,.436,.004);
+    box(g,recess,s*.076,.006,.313,.003,.012,.36);
+    box(g,edge,s*.077,.026,.296,.002,.003,.367);
+  }
+  plate(g,grip,[[.146,.09],[.196,.107],[.4,.107],[.44,.073],[.438,.021],
+    [.369,-.016],[.164,-.016]],.112,.008);
+  plate(g,oxide,[[.408,.08],[.567,.074],[.587,.051],[.611,-.232],[.561,-.234],
+    [.509,-.079],[.458,-.039],[.405,-.013]],.119,.005,0,
+    [[[.453,.046],[.536,.046],[.539,-.052],[.51,-.029],[.453,-.004]]]);
+  box(g,grip,0,-.078,.604,.143,.312,.046,.006,-.08);
+  for(let i=0;i<12;i++)box(g,oxide,0,.054-i*.024,.611+i*.002,.148,.009,.033);
+  for(const s of sides){
+    box(g,steel,s*.059,.044,.299,.004,.032,.17,.002);
+    driver(g,c,s*.061,.044,.217,.012);
+    driver(g,c,s*.063,.024,.559,.01);
+    plate(g,steel,[[.154,.057],[.184,.078],[.198,.076],[.177,.033],[.153,.032]],.004,.002,s*.063);
+  }
+  const print=stencil(1024,128,ctx=>{
+    ctx.fillStyle='#deded5';ctx.font='bold 76px monospace';ctx.fillText('S12',22,93);
+    ctx.fillStyle='#deb267';ctx.fillRect(191,31,9,65);
+    ctx.fillStyle='#d9dad8';ctx.font='bold 64px monospace';ctx.fillText('PD-36',241,87);
+    ctx.font='44px monospace';ctx.fillText('C  02197',632,91);
+    for(let j=0;j<39;j++)ctx.fillRect(630+6*j,19,j%4?2:5,27);
+  });
+  panel(g,print,-.0705,.096,-.287,.27,.034,0,-q);
+}
+
+function front(g,c){
+  const {grip,steel,oxide,recess,edge,brass}=c;
+  turn(g,oxide,.07,[[-.818,.019],[-.818,.038],[-.81,.045],[-.746,.045],
+    [-.74,.043],[-.739,.033],[-.705,.033],[-.705,.053],[-.687,.053],[-.687,.036],[-.435,.036]],24);
+  cyl(g,recess,0,.07,-.807,.021,.004,q,0,0,20);
+  for(const z of [-.808,-.751,-.747])cyl(g,steel,0,.07,z,.0455,.003,q,0,0,24);
+  for(let i=0;i<8;i++){
+    const a=i*Math.PI/4;
+    box(g,recess,.045*Math.cos(a),.07+.045*Math.sin(a),-.779,.002,.014,.034,0,0,0,a);
+  }
+  // The barrel and heat shield show through machined vents.
+  const shape=[[-.704,.007],[-.707,.101],[-.684,.125],[-.471,.125],[-.456,.098],
+    [-.456,-.029],[-.501,-.045],[-.675,-.032]];
+  const vents=[];
+  for(let i=0;i<3;i++)vents.push(slot(-.652+i*.066,.078,.048,.023));
+  plate(g,steel,shape,.134,.003,0,vents);
+  cyl(g,recess,0,.07,-.584,.04,.226,q);
+  for(let i=0;i<7;i++)box(g,oxide,0,.126,-.672+i*.029,.085,.014,.019,.001);
+  box(g,recess,0,.007,-.585,.149,.061,.214,.007);
+  for(const s of sides){
+    for(let i=0;i<10;i++)box(g,grip,s*.076,.006,-.675+i*.02,.008,.057,.013,.002,-.18);
+    for(const z of [-.69,-.473])driver(g,c,s*.07,.049,z,.009);
+  }
+  // Low folding post stays well under the sight picture.
+  box(g,oxide,0,.135,-.697,.102,.024,.054,.004);
+  cyl(g,steel,0,.15,-.693,.016,.104,0,0,q,16);
+  box(g,brass,0,.16,-.694,.019,.01,.021,.001);
+  plate(g,grip,[[-.667,-.02],[-.52,-.02],[-.55,-.094],[-.577,-.291],
+    [-.675,-.28],[-.643,-.092]],.092,.007);
+  for(let i=0;i<8;i++)box(g,oxide,0,-.135-i*.019,-.603-.0026*i,.108,.009,.1,.002,.13);
+  box(g,steel,0,-.059,-.596,.111,.048,.122,.005);
+  for(const s of sides)cyl(g,edge,s*.057,-.054,-.6,.01,.005,0,0,q,6);
+}
+
+function movingParts(g,c){
+  const bolt=group(g,-.08,.054,-.323);
+  bolt.name='bolt';
+  box(bolt,c.steel,0,0,0,.026,.032,.109,.003);
+  box(bolt,c.oxide,-.025,0,-.013,.071,.023,.05,.004);
+  box(bolt,c.grip,-.063,.002,-.008,.031,.041,.086,.005);
+  for(let i=0;i<6;i++)box(bolt,c.steel,-.079,.004,-.04+i*.012,.003,.035,.005);
+  finish(bolt);
+
+  const mag=group(g,0,-.077,-.403);
+  mag.name='magazine';
+  const arc=y=>-.12*y-.46*y*y;
+  function strip(z,width,start,end){
+    const points=[];
+    for(const s of sides)for(let i=0;i<=7;i++){
+      const y=start+(end-start)*(s<0?i:7-i)/7;
+      const offset=z+s*width*.5;
+      points.push([arc(y)+offset,-y-offset*(.12+.92*y)]);
+    }
+    return points;
+  }
+  plate(mag,c.steel,strip(0,.122,-.022,.376),.085,.003);
+  for(const s of sides){
+    for(const z of [-.034,0,.034]){
+      plate(mag,c.oxide,strip(z,.019,.046,.342),.002,.0008,s*.046);
+      plate(mag,c.steel,strip(z-.003,.011,.053,.337),.002,.0008,s*.048);
+    }
+    for(let i=0;i<6;i++){
+      const y=.083+i*.041;
+      cyl(mag,c.recess,s*.048,-y,arc(y)+.034,.006,.007,0,0,q,10);
     }
   }
-}
-function markings(){
-  const map=paint(1024,84,c=>{
-    c.fillStyle='#d3cfc6';c.font='bold 30px monospace';
-    c.fillText('N',26,48);
-    c.fillStyle='#e94527';c.fillRect(51,26,10,10);c.fillRect(51,41,10,10);
-    c.font='bold 17px monospace';c.fillText('S12  //  PD-36',82,43);
-    for(let i=0;i<3;i++){
-      const x=366+46*i;
-      c.strokeStyle='#cbc3b4';c.lineWidth=3;c.strokeRect(x,21,32,32);
-      c.fillStyle=['#ee4f2e','#d1a353','#ccc9c2'][i];c.fillRect(x+8,29,16,16);
-    }
-    c.fillStyle='#cfcbc4';c.fillText('S12-036-0048',655,44);
-    for(let i=0;i<36;i++)c.fillRect(655+3*i,48,i%4?1:3,11);
-  });
-  return new T.MeshStandardMaterial({map,transparent:true,depthWrite:false,roughness:.65});
+  box(mag,c.brass,0,-.311,arc(.311),.1,.018,.129,.003,.38);
+  box(mag,c.grip,0,-.372,arc(.372),.111,.036,.145,.005,.435);
+  finish(mag);
 }
 
 export function compact(m){
-  const gun=group(),g=drawing(gun);
-  gun.userData.warehouseSteel=true;
-  // Share the arena's packed roughness, scuff and normal maps. The camera-space
-  // scene supplies the moving reflections, independently of the robot material.
-  const steel=(color,roughness,metalness=.89)=>{
-    const mat=m.frame.clone();
-    mat.color.setHex(color);mat.vertexColors=false;mat.envMap=null;
-    mat.normalScale.set(.66,.66);mat.roughness=roughness;mat.metalness=metalness;
-    return mat;
-  };
-  const shell=steel(0x969da4,1.14),edge=steel(0x737982,1.07),shade=steel(0x353942,1.43);
-  const charcoal=steel(0x393e47,1.38,.68),red=steel(0xc93222,1.32,.42),wine=steel(0x761b11,1.12,.62);
-  const silver=steel(0xbcc0c3,.84),graphite=steel(0x494e56,1.14),black=steel(0x181b1e,1.58,.53);
-  const {rubber}=m;
-  const label=markings();
-
-  // Short barrel, sloped front shroud and integral hand stop.
-  for(const [x,r,l,mat] of [[225,27,105,graphite],[196,32,42,charcoal],[216,35,7,rubber],
-    [233,33,12,graphite],[247,35,9,rubber],[174,30,7,charcoal],[170,21,2,rubber]]){
-    cyl(g,mat,0,-212,x,r,l,halfPi,0,0,24);
-  }
-  plate(g,charcoal,[[245,266],[282,274],[257,302],[244,331],[225,325]],56,3);
-  plate(g,graphite,[[270,173],[905,173],[947,216],[944,284],[683,292],[317,273],[241,260]],96,4);
-  plate(g,shell,[[275,146],[916,146],[925,164],[925,207],[432,207],[407,198],[260,192]],119,5);
-  plate(g,edge,[[242,258],[463,251],[504,263],[658,262],[720,279],[926,277],[926,289],[711,301],
-    [653,282],[480,282],[454,307],[370,297],[235,272]],126,3);
-  plate(g,shell,[[276,148],[352,149],[429,209],[459,209],[536,257],[481,260],[452,302],
-    [373,296],[233,266]],130,4);
-  // Low open sights and a notched top rail.
-  block(g,rubber,604,140,461,10,56,2);
-  for(let i=0;i<13;i++)block(g,charcoal,384+i*35,133,23,10,75,2);
-  plate(g,graphite,[[294,139],[315,127],[343,127],[367,139]],51,2);
-  block(g,rubber,326,126,10,14,9,1);
-  plate(g,charcoal,[[794,141],[842,100],[858,142]],40,2);
-  block(g,charcoal,881,136,68,24,62,4);
-  for(const side of [-1,1])block(g,rubber,901,138,39,34,21,4,side*43);
-
-  // Exposed linkage, moving bolt channel and the machined top strip.
-  block(g,charcoal,727,232,330,49,103,4);
-  block(g,black,708,197,404,9,124,1);
-  block(g,edge,683,186,321,7,125,1);
-  block(g,graphite,792,237,222,39,108,3);
-  block(g,shell,930,241,53,60,126,3);
-  block(g,shell,951,212,63,12,132,2);
-  for(const s of [-1,1]){
-    const at=v=>s*v;
-    for(let i=0;i<11;i++){
-      const y=159+i*12;
-      const left=Math.max(242,273-i*3.9);
-      const right=[324,349,375,398,424,452,479,504,481,470,457][i];
-      const rib=(a,b)=>{
-        block(g,shade,(a+b)/2,y,b-a,5,3,1,at(68));
-        block(g,shell,(a+b)/2,y+2,b-a,4,5,1.8,at(69));
-      };
-      if(y>230){rib(left,355);rib(390,right)}else rib(left,right);
-    }
-    block(g,edge,372,265,24,62,8,3,at(68));
-    block(g,rubber,372,265,10,45,7,3,at(71));
-    block(g,shade,555,179,2,298,2,0,at(66),halfPi);
-    for(const x of [423,627,834])block(g,shade,x,178,2,45,2,0,at(65));
-    panel(g,label,at(66.5),-165,635,498,40,0,s*halfPi);
-    block(g,black,655,190,355,4,7,1,at(66));
-    for(const x of [489,785,809]){
-      block(g,shade,x,177,24,24,6,2,at(65));
-      pin(g,graphite,x,177,9,7,at(69));pin(g,silver,x,177,5,4,at(73));
-      block(g,rubber,x,177,7,2,2,0,at(75),-.67);
-    }
-    for(const x of [698,726,795,825,862,891]){
-      block(g,black,x,242,14,44,8,1,at(55));
-      pin(g,graphite,x,237,8,5,at(60));pin(g,silver,x,237,3,4,at(63));
-    }
-    block(g,shade,750,264,83,4,6,1,at(60));
-    block(g,black,819,236,64,10,11,2,at(66),-.59);
-    block(g,silver,817,232,43,3,6,1,at(72),-.59);
-    pin(g,graphite,746,254,13,9,at(64));pin(g,black,746,254,9,5,at(71));
-    block(g,edge,930,244,23,25,3,1,at(67));
-    block(g,red,930,244,18,19,3,1,at(69));
-    block(g,shell,930,244,13,14,3,1,at(71));
-    block(g,graphite,930,244,4,10,2,0,at(73),.52);
-    plate(g,red,[[864,201],[875,201],[870,206]],2,0,at(65));
-  }
-
-  // Twin grips and open trigger guard.
-  plate(g,shell,[[337,281],[403,289],[393,331],[374,549],[277,536],[306,385]],88,6);
-  plate(g,shell,[[588,286],[718,297],[742,316],[735,333],[768,470],[768,550],[627,550],
-    [625,439],[608,354]],99,5);
-  plate(g,edge,[[433,301],[481,289],[470,321],[509,357],[581,357],[613,339],[618,351],
-    [586,368],[505,368]],47,2);
-  plate(g,charcoal,[[532,282],[556,282],[568,317],[561,340],[547,351],[538,346],[548,326],[548,306]],22,2);
-  for(const s of [-1,1]){
-    for(let i=0;i<10;i++){
-      const y=386+i*11;
-      block(g,edge,349-i*1.53,y,86,7,7,2,s*46,.14);
-      block(g,shade,349-i*1.53,y-3,85,2,5,0,s*49,.14);
-      const left=622+Math.min(i*2,9),right=746+Math.min(i*2.7,21);
-      block(g,edge,(left+654)/2,y+12,654-left,7,7,2,s*52);
-      block(g,edge,(709+right)/2,y+12,right-709,7,7,2,s*52);
-    }
-    for(let i=0;i<7;i++)block(g,shade,678,404+i*16,31,2,3,0,s*55);
-    for(const x of [659,699])block(g,shade,x,451,2,129,3,0,s*55);
-    block(g,shade,676,351,133,2,3,0,s*55);
-    block(g,red,662,356,54,3,3,0,s*55);
-    pin(g,graphite,347,357,5,4,s*50);pin(g,charcoal,612,345,8,6,s*54);
-    for(const a of [-1,1])plate(g,red,[[348+a*11,357],[348+a*23,348],[348+a*23,366]],2,0,s*51);
-    for(const x of [289,307,325,343,361,635,731,749,762]){
-      block(g,charcoal,x,x<400?528+(x-288)*.14:540,8,21,3,0,s*(x<400?51:56),-.56);
-    }
-  }
-
-  for(let i=0;i<10;i++){
-    block(g,edge,390-i*.97,392+i*11,9,7,80,2);
-    block(g,edge,750+Math.min(i*2.7,18),398+i*11,11,7,96,2);
-  }
-
-  // Telescoping stock with a scalloped shoulder and ribbed butt pad.
-  block(g,edge,1202,245,488,40,53,9);
-  block(g,shell,1203,232,486,17,60,6);
-  block(g,shade,1203,246,485,8,56,3);
-  block(g,graphite,978,244,30,48,74,5);
-  block(g,silver,993,242,5,45,68,2);
-  block(g,black,1208,225,393,5,26,2);
-  for(let i=0;i<7;i++)block(g,edge,1049+i*53,222,21,3,17,1);
-  for(const side of [-1,1]){
-    block(g,silver,1196,236,394,3,3,1,side*30);
-    block(g,black,1202,251,385,6,3,1,side*27);
-    for(const [x,y,t] of [[307,259,71],[409,270,71],[454,230,71],[710,288,66],[908,284,66],[979,243,38]]){
-      pin(g,black,x,y,6,4,side*t);
-      pin(g,silver,x,y,4.2,3,side*(t+2));
-      block(g,black,x,y,5,1.6,1,0,side*(t+4),x*.5);
-    }
-    for(let i=0;i<4;i++)block(g,black,853+i*13,170,7,23,4,1,side*65,-.25);
-    block(g,edge,795,283,117,6,3,1,side*66,-.02);
-  }
-  block(g,graphite,929,182,6,34,101,2);
-  for(let i=0;i<4;i++)block(g,black,933,171+i*7,4,3,85,1);
-  plate(g,shell,[[1409,228],[1455,222],[1577,222],[1589,299],[1544,314],[1518,288],[1474,269],[1409,264]],60,5);
-  plate(g,edge,[[1477,270],[1554,288],[1587,298],[1606,520],[1558,523],[1515,347],
-    [1522,322],[1506,299]],68,4);
-  block(g,shell,1563,404,34,231,77,5,0,-.17);
-  block(g,charcoal,1591,413,19,215,70,4,0,-.083);
-  for(let i=0;i<12;i++)block(g,charcoal,1583+i*1.46,308+i*18,27,7,79,1,0,.52);
-  for(const s of [-1,1]){
-    pin(g,graphite,1538,366,7,6,s*38);
-    for(let i=0;i<3;i++)plate(g,red,[[1559,244+i*10],[1569,244+i*10],[1564,250+i*10]],3,0,s*36);
-  }
-  finish(gun);
-
-  const bolt=group(gun);bolt.name='bolt';
-  const slider=drawing(bolt);
-  block(slider,graphite,609,232,97,46,141,5);
-  block(slider,charcoal,683,222,29,51,144,5);
-  for(const s of [-1,1]){
-    block(slider,black,683,222,17,24,5,2,s*74);
-    block(slider,silver,683,218,10,3,3,1,s*77);
-    for(let i=0;i<12;i++)block(slider,charcoal,572+6.6*i,232,2,31,3,0,s*72);
-  }
-  finish(bolt);
-
-  const mag=group(gun,0,height(530),depth(684));mag.name='magazine';
-  const insert=drawing(mag);
-  block(insert,wine,684,647,93,260,86,6);
-  block(insert,red,684,652,86,249,92,3);
-  block(insert,wine,684,776,97,10,98,2);
-  for(const s of [-1,1]){
-    block(insert,wine,679,650,21,156,3,1,s*47);
-    for(let i=0;i<4;i++)block(insert,red,679,577+i*48,20,5,5,1,s*49);
-    for(let i=0;i<8;i++)block(insert,silver,711,560+i*20,6,25,3,0,s*48,-.68);
-  }
-  finish(mag);
-  return gun;
+  const g=group(),c=finishes(m);
+  g.userData.warehouseSteel=true;
+  g.userData.eyeHeight=eyeHeight;
+  body(g,c);
+  front(g,c);
+  const lens=reflex(g,c);
+  finish(g);
+  g.children.find(mesh=>mesh.material===lens).name='reflexLens';
+  movingParts(g,c);
+  for(const mat of Object.values(c))mat.color.setHex(0xffffff);
+  return g;
 }

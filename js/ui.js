@@ -13,6 +13,17 @@ export class UI{
   constructor(g){
     this.equipment=new Equipment($('equipment'));
     this.ranking=ranking;
+    this.minimal=matchMedia('(prefers-reduced-motion: reduce)');
+    const quality=$('quality');
+    quality.value=g.view.quality.mode;
+    quality.onchange=()=>{
+      g.view.setQuality(quality.value);
+      try{localStorage.setItem('a33.graphics',quality.value)}catch{
+        this.notice('Режим графики выбран до закрытия страницы.');
+      }
+      if(g.mode==='pause'){g.view.resize();g.draw()}
+    };
+    $('bindings').onclick=()=>this.showKeys($('bindings-map').hidden);
     this.damageRing=$('hurt');
     const arc=this.damageRing.querySelector('g');
     this.damageArcs=Array.from({length:CFG.botCount},(_,i)=>
@@ -47,6 +58,7 @@ export class UI{
     }catch{}
     const selectCrouch=()=>{
       g.player.crouchKey=key.value;
+      text($('inspectKey'),key.value==='KeyF'?'G':'F');
       key.title='Удерживайте '+key.selectedOptions[0].text+' для приседания. Отпустите, чтобы встать.';
     };
     key.onchange=()=>{
@@ -74,6 +86,10 @@ export class UI{
       if(g.sound.enabled){g.sound.unlock();icon($('sound'),'audio','Выключить звук')}
       else{g.sound.pause();icon($('sound'),'silent','Включить звук')}
     };
+  }
+  showKeys(open){
+    $('bindings').setAttribute('aria-expanded',String(open));
+    $('bindings-map').hidden=!open;
   }
   bindSensitivity(player){
     const slider=$('sensitivity'),reset=$('resetSensitivity'),pref='sector12.sensitivity';
@@ -124,6 +140,7 @@ export class UI{
     }
     marker.hidden=false;
     marker.style.opacity=Math.min(1,(duration-age)/.23);
+    if(!this.minimal.matches)marker.style.scale=String(1+.12*Math.sin(Math.min(1,age/.2)*Math.PI));
   }
   record(time,id,head,amount,action=''){
     if(amount>0)this.confirmKill(time,head,amount);
@@ -145,13 +162,14 @@ export class UI{
     feed.append(row);
   }
   aimHint(spec){
-    const hint=spec.sample==='compact'?'У ПП нет зума':spec.sample==='sidearm'?'Без приближения':'Не используется';
+    const hint=spec.sample==='sidearm'?'Без приближения':'Не используется';
     text($('aim-hint'),spec.zoom==null?hint:'Прицел по клику');
   }
   notice(str){text($('notice'),str)}
   mode(g){
     const paused=g.mode==='pause',start=g.mode==='menu',running=g.mode==='playing';
     document.body.dataset.mode=g.mode;
+    if(!running)this.showKeys(paused);
     if(!g.deaths){
       g.canvas.style.opacity='';
       $('hud').style.opacity='';
@@ -160,7 +178,14 @@ export class UI{
     $('menu').hidden=running;$('hud').hidden=!running;
     this.ranking.show(g.mode);
     this.notice('');
-    if(running){this.render(g);return}
+    if(running){
+      if(!g.time){
+        this.lastSlot=this.lastScore=this.lastAmmo=undefined;
+        this.ammoPulse=this.scorePulse=-1;
+        $('score').style.transform=$('ammo').firstElementChild.style.transform='';
+      }
+      this.render(g);return;
+    }
     this.aimHint(paused?g.weapon.spec:g.weapon.slots[g.weapon.primary].spec);
     document.querySelector('.title').toggleAttribute('hidden',!start);
     document.querySelector('h1').setAttribute('aria-label',start?this.gameTitle:paused?'Пауза':'Игра окончена');
@@ -231,9 +256,16 @@ export class UI{
     $('hit').hidden=w.hit<=0||p.hp<=0;
     const scoped=!!w.spec.scope&&p.zoom>.72;
     const cross=$('cross');
-    $('scope').hidden=!scoped;cross.hidden=scoped||!!g.revive||!!w.spec.syringe;
+    cross.classList.toggle('reflex',!!w.spec.reflex&&p.zoom>=.9&&!w.drawTime);
+    $('scope').hidden=!scoped;cross.hidden=scoped||!!g.revive||!!w.spec.syringe||w.inspection.weight>.15;
     // Project the same cone used by the shot, including changes in FOV while zooming.
-    const radius=(w.spec.spread||0)*g.view.camera.projectionMatrix.elements[5]*50;
+    const cone=w.spread(p)*g.view.camera.projectionMatrix.elements[5]*50;
+    const radius=w.spec.pellets?cone:0;
+    const gap=Math.round(cone*50)/50;
+    if(gap!==this.crossGap){
+      this.crossGap=gap;
+      cross.style.setProperty('--gap',gap+'vh');
+    }
     if(radius!==this.crossRadius){
       this.crossRadius=radius;
       cross.classList.toggle('shotgun',radius>0);
@@ -241,16 +273,31 @@ export class UI{
       this.damageRing.style.setProperty('--clearance',radius?(radius*2.7+2)+'vh':'');
     }
     $('stance').hidden=p.crouch<.66;
+    const slot=w.number;
+    if(!this.minimal.matches&&!g.revive&&g.time>0){
+      if(this.lastScore!=null&&g.score>this.lastScore)this.scorePulse=g.time;
+      if(slot===this.lastSlot&&w.ammo!==this.lastAmmo&&w.spec.reload)this.ammoPulse=g.time;
+      const pulse=(el,start,power)=>{
+        const t=(g.time-start)/.21;
+        if(t>=0&&t<1)el.style.transform='scale('+(1+power*Math.sin(t*Math.PI)*(1-t))+')';
+        else if(el.style.transform)el.style.transform='';
+      };
+      pulse($('ammo').firstElementChild,this.ammoPulse,-.137);
+      pulse($('score'),this.scorePulse,.288);
+    }
+    this.lastScore=g.score;this.lastAmmo=w.ammo;
     $('ammo').hidden=!w.spec.reload;
+    this.lastSlot=slot;
     this.equipment.render(w,!!g.revive);
     text($('ammo').querySelector('span'),'/ '+w.spec.mag);
     text($('ammo').querySelector('b'),w.ammo);
     $('ammo').style.color=w.ammo<=Math.ceil(w.spec.mag*.15)?'#ffca43':'';
     let prompt='';
     if(w.reload)prompt='Перезарядка  '+w.reload.toFixed(1)+' с';
-    else if(!w.ammo&&w.spec.reload)prompt='Перезарядить (ЛКМ или R)';
-    else if(!w.ammo&&!w.injection)prompt=(w.spec.syringe?'Шприц':'Заряд')+' через '+(Math.ceil(w.cool*10)/10).toFixed(1)+' с';
+    else if(!w.ammo&&!w.spec.reload&&!w.injection)prompt=(w.spec.syringe?'Шприц':'Заряд')+' через '+(Math.ceil(w.cool*10)/10).toFixed(1)+' с';
     else if(w.healNotice>0&&!w.injection)prompt='+'+w.healed+' HP';
+    else if(scoped&&w.spec.sample==='precision'&&p.hold<.1&&!p.exhausted&&p.velocity.length()<.65)
+      prompt='Shift  ·  Задержать дыхание';
     else if(w.spec.syringe&&!w.injection&&!w.drawTime){
       const gain=Math.min(CFG.hp-p.hp,Math.round(CFG.hp*w.spec.heal));
       prompt=gain>0?'ЛКМ  ·  Лечение +'+gain+' HP':'Здоровье полное';

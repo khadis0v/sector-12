@@ -33,8 +33,15 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.75;strok
 img,video{max-width:100%;height:auto}
 #world,#menu,#hud{position:fixed;inset:0;width:100%;height:100%}
 #world{display:block}
-#poster,#poster img{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
-#menu{display:grid;grid-template-rows:auto 1fr auto;overflow:auto;padding:var(--edge) var(--side);background:linear-gradient(90deg,rgba(5,14,24,.94),rgba(7,18,30,.76) 26%,rgba(9,21,32,.4) 45%,transparent 68%),linear-gradient(0deg,#020b17aa,transparent 24%,transparent 80%,#030f1e88)}
+#poster{position:fixed;inset:0;overflow:hidden;pointer-events:none}
+body:not([data-mode="menu"]) #poster{display:none}
+/* The visor sits at 60.7% of the panorama. Keep it between the title and the standings. */
+#poster{--axis:clamp(52%,78% - 196px,65.5%)}
+#poster img{position:absolute;top:0;left:var(--axis);transform:translateX(-60.7%);max-width:none;width:auto;height:max(100%,44vw)}
+@media(min-aspect-ratio:5/2),(max-width:767px){#poster{--axis:61%}}
+#menu{display:grid;grid-template-rows:auto 1fr auto;overflow:auto;padding:var(--edge) var(--side);
+  background:linear-gradient(108deg,rgba(5,14,24,.72) 37%,transparent 46%),
+    linear-gradient(90deg,rgba(5,14,24,.76),rgba(7,18,30,.56) 26%,rgba(9,21,32,.32) 40%,transparent 55%)}
 header,.options,.brand,.best,footer,button,dt,dl>div,h2{display:flex;align-items:center}
 header{justify-content:space-between}
 .brand{font-size:clamp(14px,1.18vw,22px);font-weight:750;letter-spacing:.13em;text-transform:uppercase;gap:14px}
@@ -153,8 +160,15 @@ meter::-webkit-meter-optimum-value{background:var(--accent)}
 output{top:4%;right:3%;font-size:13px}
 #cross,#hit{top:50%;left:50%;transform:translate(-50%,-50%);width:3px;height:3px;background:white;filter:drop-shadow(0 0 1px #000)}
 #cross:after,#cross:before,#hit:before,#hit:after{content:"";position:absolute;background:transparent}
-#cross:before,#hit:before{width:2px;height:7px;top:-2px;left:.5px;box-shadow:0 10px white,0 -10px white}
-#cross:after,#hit:after{width:7px;height:2px;left:-2px;top:.5px;box-shadow:10px 0 white,-10px 0 white}
+#cross{--offset:max(8px,calc(5px + var(--gap,0px)))}
+#cross:before,#hit:before{width:2px;height:7px;top:-2px;left:.5px;box-shadow:0 var(--offset,10px) white,0 calc(-1 * var(--offset,10px)) white}
+#cross:after,#hit:after{width:7px;height:2px;left:-2px;top:.5px;box-shadow:var(--offset,10px) 0 white,calc(-1 * var(--offset,10px)) 0 white}
+#cross.reflex{
+  width:clamp(4px,.54vh,7px);height:auto;aspect-ratio:1;border-radius:50%;
+  background:radial-gradient(circle,var(--text) 20%,var(--damage) 32%,var(--incoming) 54%);
+  box-shadow:0 0 0 1px #08090099,0 0 3px var(--incoming),0 0 7px var(--incoming);
+}
+#cross.reflex:before,#cross.reflex:after{display:none}
 #cross.shotgun{
   width:calc(2 * var(--radius));height:auto;aspect-ratio:1;border-radius:50%;
   --tick:calc(var(--radius) - 4px);
@@ -237,9 +251,11 @@ output{top:4%;right:3%;font-size:13px}
  :root{--edge:10px}
  #health b,#ammo b{font-size:1.44em}
 }
-@media(min-width:711px) and (max-aspect-ratio:5/4){
+@media(min-width:711px) and (max-aspect-ratio:3/2),(min-width:711px) and (max-width:1320px){
  body[data-mode="menu"] .controls{position:relative;isolation:isolate}
- body[data-mode="menu"] .controls:before{content:"";position:absolute;inset:-22% -15% -22% -10%;z-index:-1;background:radial-gradient(ellipse at 63% 50%,#061322df 0%,#061322bb 37%,transparent 71%)}
+ body[data-mode="menu"] .controls:before{content:"";position:absolute;inset:-19% -15% -19% -10%;z-index:-1;
+   background:linear-gradient(90deg,transparent 8%,#061322cc 60%,#061322a8 83%,transparent);
+   mask-image:linear-gradient(transparent,black 23% 77%,transparent)}
 }
 
 #loadout{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;width:min(90vw,clamp(460px,36vw,610px));margin-bottom:clamp(15px,2.7vh,32px)}
@@ -277,7 +293,7 @@ body:not([data-mode]){display:grid;place-items:center;min-height:100vh;min-heigh
 #menu{--board:clamp(244px,21vw,322px);grid-template-columns:minmax(0,1fr) var(--board);column-gap:24px}
 header,footer{grid-column:1/-1}
 .intro{grid-column:1;grid-row:2;min-width:0}
-.standings{grid-column:2;grid-row:2;align-self:start;display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin-top:16px}
+.standings{grid-column:2;grid-row:2;align-self:start;display:grid;grid-template-columns:minmax(0,1fr);gap:32px;margin-top:16px}
 #ranking{padding:12px;background:#08121db8;background-clip:padding-box;border:1px solid #d5edff40;border-radius:4px}
 .rank-heading,#leaders li{display:flex;align-items:center;gap:12px}
 #champion{gap:12px;padding:12px 16px;margin:-12px -12px 12px;color:var(--ink);background:color-mix(in srgb,var(--accent) 90%,transparent);border-radius:3px 3px 0 0}
@@ -286,17 +302,18 @@ header,footer{grid-column:1/-1}
 #record-label{font-size:13px;font-weight:650;display:block}
 #record-player,#best{font-size:clamp(16px,1.3vw,20px);font-weight:750}
 #record-player{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#best{margin-left:auto}
+.rank-score{display:grid;justify-items:end;gap:2px;flex:none;margin-left:auto;line-height:1.15;white-space:nowrap}
+.rank-score small{font-size:13px;font-weight:550;color:var(--muted)}
+#champion .rank-score small{color:inherit}
 .rank-heading{justify-content:space-between;margin:0 4px}
 .rank-heading h2:after{display:none}
 .rank-heading span,#rank-status,#score-hint{font-size:14px;color:var(--muted)}
 #leaders{list-style:none;padding:0;margin:0}
 #leaders:not(:empty){margin-top:8px}
-#leaders li{padding:8px 4px;line-height:1.25;font-size:clamp(14px,1vw,16px)}
+#leaders li{padding:6px 4px;line-height:1.25;font-size:clamp(14px,1vw,16px)}
 #leaders li+li{border-top:1px solid var(--track)}
 #leaders .rank{width:2ch;text-align:center;color:var(--muted);flex:none}
 #leaders .name{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#leaders b{margin-left:auto}
 #rank-status{margin:8px 4px 0;overflow-wrap:anywhere;text-wrap:pretty}
 #rank-status:empty{display:none}
 #score-form{width:min(100%,460px);margin:0 0 20px}
@@ -342,13 +359,13 @@ body[data-mode="over"] h1{margin-bottom:clamp(16px,3.5vh,36px)}
   body[data-mode="menu"] .intro h1{max-width:36vw}
 }
 @media(max-height:700px){
-  .standings{margin-top:12px;gap:12px}
-  #leaders li{padding-block:6px}
+  .standings{margin-top:12px;gap:24px}
+  #leaders li{padding-block:4px}
 }
 @media(max-width:767px){
   #menu{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto 1fr auto}
   .intro{grid-row:3;width:100%;align-self:center}
-  .standings{grid-column:1;grid-row:2;justify-self:end;width:min(100%,310px);margin-top:12px;gap:12px}
+  .standings{grid-column:1;grid-row:2;justify-self:end;width:min(100%,310px);margin-top:12px;gap:24px}
   #round-result th,#round-result td{padding-block:5px}
   #leaders li{padding-block:5px}
   footer{margin-top:16px}
@@ -362,4 +379,61 @@ body[data-mode="over"] h1{margin-bottom:clamp(16px,3.5vh,36px)}
   .brand{font-size:11px}
   #score-form>div{gap:6px}
   #score-form button{padding-inline:10px;font-size:14px}
+}
+
+/* The command row remains available even when the key chart is collapsed. */
+.setting-row,.setting-row label,#bindings{display:flex;align-items:center;gap:12px}
+.setting-row{justify-content:space-between;font-size:clamp(14px,1.11vw,20px)}
+.setting-row label{color:var(--label);gap:10px}
+#bindings{min-height:44px;background:transparent;font:inherit;font-weight:650;padding:0 6px 0 0;gap:9px}
+#bindings:hover,#bindings[aria-expanded=true]{color:var(--accent)}
+#bindings svg{width:24px}
+#bindings .chevron{width:16px;transition:transform .18s var(--ease)}
+#bindings[aria-expanded=true] .chevron{transform:rotate(180deg)}
+#quality{color:var(--text);font:inherit;font-weight:600;cursor:pointer;background:var(--menu-panel);border:1px solid var(--line);border-radius:4px;padding:6px 9px;min-height:36px}
+#quality:focus-visible,#bindings:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.controls{width:min(90vw,clamp(460px,36vw,610px))}
+#bindings-map{margin-top:16px;row-gap:clamp(6px,1.2vh,14px)}
+#bindings-map dd{line-height:1.26}
+#health,#ammo,#stats,#feed>div,#equipment{background:color-mix(in srgb,var(--depth) 70%,transparent)}
+#feed>div{border:0}
+#feed .outgoing b{color:var(--accent)}
+#health,#ammo{padding:.37em .77em}
+#score,#ammo b{display:inline-block}
+@media(max-width:980px){
+  .controls{width:min(90vw,420px)}
+  #bindings-map{font-size:13px}
+}
+@media(max-width:600px){
+  .setting-row,.setting-row label,#bindings{gap:6px;font-size:13px}
+  #bindings svg:first-child{display:none}
+  #quality{padding-inline:4px}
+  #bindings-map{font-size:clamp(11px,3vw,13px)}
+}
+@media(max-height:700px){
+  #bindings-map{margin-top:6px;row-gap:5px}
+  #bindings{min-height:32px}
+  #quality{min-height:30px;padding-block:2px}
+}
+@media(prefers-reduced-motion:no-preference){
+  #loadout button{transition:color .18s,background-color .18s,border-color .18s}
+  #loadout svg{transition:transform .26s var(--ease)}
+  #loadout button:enabled:hover svg{transform:translateY(-2px)}
+  #loadout button[aria-pressed=true] svg{transform:translateX(2px) rotate(-3deg)}
+  #poster:before,#poster:after{content:"";position:absolute;inset:0;pointer-events:none;z-index:1}
+  #poster:before{background:radial-gradient(ellipse at 87% 14%,#ffdb9c1c,transparent 26%);animation:relay 8s ease-in-out infinite}
+  #poster:after{background:radial-gradient(ellipse 4.5% 1.4% at var(--axis) max(17.3%,7.61vw),#ff16005c,transparent);animation:visor 5.6s ease-in-out infinite}
+  @keyframes relay{0%,100%{opacity:.07}33%,43%{opacity:.78}40%,74%{opacity:.3}}
+  @keyframes visor{0%,57%,100%{opacity:.15}35%,66%{opacity:.95}64%{opacity:.36}}
+}
+@media(min-width:1101px){
+  body[data-mode="menu"] .intro h1{max-width:39vw}
+  body[data-mode="menu"] .controls{width:clamp(408px,31vw,550px)}
+  body[data-mode="menu"] #bindings-map{font-size:clamp(13px,1vw,18px)}
+  body[data-mode="menu"] .intro{padding-bottom:clamp(28px,9vh,112px)}
+}
+@media(min-width:768px) and (max-width:1100px){
+  body[data-mode="menu"] #loadout{width:min(44vw,424px)}
+  body[data-mode="menu"] .controls{width:min(43vw,408px)}
+  body[data-mode="menu"] .sensitivity{gap:6px;font-size:13px}
 }

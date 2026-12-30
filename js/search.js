@@ -43,11 +43,9 @@ export function search(bot,others,routes,turn=false){
   route(bot,routes);
   if(turn){
     bot.root.rotation.y=heading(bot.pos,bot.goal);
-    bot.turnRate=bot.pivot=0;
+    bot.turnRate=bot.torsoYaw=bot.turnSpread=0;
     bot.walkScale=1;
     bot.head.rotation.y=bot.body.rotation.y=0;
-    bot.arm.rotation.y=0;
-    bot.arm.position.set(.358,1.636,.006);
   }
 }
 
@@ -85,28 +83,44 @@ function turnTowards(bot,target,dt,visible){
   // flanking routes are free to travel in any direction.
   bot.walkScale=Math.max(0,Math.cos(error-step));
   bot.head.rotation.y=followYaw(bot.head.rotation.y,step,error-step,.94,11,dt);
-  const twist=followYaw(bot.body.rotation.y,step,error-step,.48,7.7,dt);
-  bot.body.rotation.y=bot.arm.rotation.y=twist;
-  bot.arm.position.x=.358*Math.cos(twist);
-  bot.arm.position.z=.006-.358*Math.sin(twist);
+  bot.torsoYaw=followYaw(bot.torsoYaw,step,error-step,.48,7.7,dt);
+  // The firing check and muzzle use this frame's shoulder alignment.
+  // The gait layer adds weight shift only after the shot is resolved.
+  bot.body.rotation.y=bot.torsoYaw;
 }
 
-// Gunfire carries across the hall. Store a snapshot, never a reference
-// to the player. A visible ally also reveals where it was engaging.
-export function hearShot(others,walls,origin,shooter=null){
+const ranges={sprint:16,slide:14,step:8,sneak:2,land:12,reload:5,
+  sidearm:25,compact:31,pump:37,carbine:40,precision:Infinity,blast:Infinity};
+// Sound provides a noisy bearing and range. Keep the error stable through
+// a burst, so ten samples don't give the squad a perfect triangulation.
+export function hearShot(others,walls,origin,shooter=null,kind=shooter?.weapon.sample??'carbine'){
+  const radius=ranges[kind];
+  const subtle=radius<=16;
   for(const bot of others){
-    if(bot===shooter||bot.ghost>0||bot.melee!=null)continue;
-    const support=shooter?.lastSeen&&sees(bot,origin,dist(bot.pos,origin),walls);
-    const contact=!shooter||!!support;
+    if(bot===shooter||bot.ghost>0||bot.melee!=null||bot.stun>0)continue;
+    const d=dist(bot.pos,origin);
+    if(d>radius)continue;
+    const open=clear(walls,bot.source,origin);
+    if(!open&&d>radius*(subtle?.53:.71))continue;
+    const support=shooter?.lastSeen&&open&&!bot.blind&&sees(bot,origin,d,walls);
+    const contact=(!shooter&&kind!=='blast')||!!support;
     const old=bot.alert;
+    if(subtle&&((bot.tracking&&kind!=='reload')||(old&&!old.subtle&&old.age<.55)))continue;
+    if(kind==='reload')bot.heardReload=.84;
     // Don't abandon fresh evidence about the player to chase a friendly muzzle.
     if(!contact&&(bot.memory>1||(old?.contact&&old.age<2)))continue;
     const target=support?shooter.lastSeen:origin;
-    const focus=point(target.x,target.z);
-    const ttl=Math.min(18,6+dist(bot.pos,focus)/2.4);
+    const reuse=old?.kind===kind&&old.age<.45;
+    const error=support?0:Math.min(3.2,(.15+d*(subtle?.105:.048))*(open?1:1.75))*
+      (bot.role==='hunter'?.65:1)*(1-.05*(bot.tier||0));
+    const angle=reuse?old.angle:Math.random()*Math.PI*2;
+    const edge=CFG.half-.6;
+    const focus=point(clamp(target.x+Math.sin(angle)*error,-edge,edge),
+      clamp(target.z+Math.cos(angle)*error,-edge,edge));
+    const ttl=Math.min(18,(subtle?2.7:6)+dist(bot.pos,focus)/2.4);
     // Refresh on repeated shots without picking new positions for each bullet.
     const anchor=old?.anchor&&dist(old.anchor,focus)<1.6?old.anchor:null;
-    bot.alert={focus,anchor,contact,ttl,age:0};
+    bot.alert={focus,anchor,contact,ttl,age:0,kind,angle,subtle};
   }
 }
 
@@ -129,20 +143,18 @@ function responsePost(bot,others,walls,target){
   return post;
 }
 
-// A spotter can call one partner even before shots ring out. Sharing a
+// A spotter can call nearby partners even before shots ring out. Sharing a
 // snapshot leads the partner to investigate, never to shoot without sight.
 // This runs independently of the radio volume and playback cooldown.
 function callPartner(bot,others){
-  let partner,nearest=Infinity;
-  for(const other of others){
-    if(other===bot||other.ghost>0||other.melee!=null)continue;
-    if(other.tracking)return;
-    const d=dist(bot.pos,other.pos);
-    if(d<nearest&&!other.plan){partner=other;nearest=d}
+  const count=1+(bot.role==='leader'?1:0)+(bot.tier>=2?1:0);
+  const partners=others.filter(o=>o!==bot&&o.ghost<=0&&!o.stun&&o.melee==null&&
+    !o.tracking&&!o.plan&&!(o.alert?.contact&&o.alert.age<1));
+  partners.sort((a,b)=>dist(bot.pos,a.pos)-dist(bot.pos,b.pos));
+  for(const partner of partners.slice(0,count)){
+    const focus=point(bot.lastSeen.x,bot.lastSeen.z);
+    partner.alert={focus,anchor:null,contact:true,age:0,ttl:Math.min(16,5+dist(partner.pos,focus)/2.4)};
   }
-  if(!partner||partner.alert?.contact&&partner.alert.age<1)return;
-  const focus=point(bot.lastSeen.x,bot.lastSeen.z);
-  partner.alert={focus,anchor:null,contact:true,age:0,ttl:Math.min(16,5+dist(partner.pos,focus)/2.4)};
 }
 
 export function navigate(bot,others,routes,dt,eye,visible,reloading){
@@ -159,13 +171,14 @@ export function navigate(bot,others,routes,dt,eye,visible,reloading){
     bot.alert=null;
     bot.lastSeen??=point(0,0);
     bot.lastSeen.x=eye.x;bot.lastSeen.z=eye.z;
-    bot.memory=3;bot.tracking=true;
+    bot.memory=3+.37*bot.tier+(bot.role==='hunter'?1:0);bot.tracking=true;
     if(!hiding){
       if(bot.duty==='guard'){
         bot.contactTime+=dt;
         holdPost(bot,others,routes,eye,dt);
       }else engage(bot,others,routes,dt,eye,reloading);
-      if(bot.contactTime>=.19&&bot.contactTime-dt<.19)callPartner(bot,others);
+      const delay=.19-.019*bot.tier;
+      if(bot.contactTime>=delay&&bot.contactTime-dt<delay)callPartner(bot,others);
     }
   }else if(hiding){
     bot.memory-=dt;
@@ -198,6 +211,6 @@ export function navigate(bot,others,routes,dt,eye,visible,reloading){
   const watching=bot.watch&&dist(bot.pos,bot.watch.peek)<.6;
   const focus=bot.alert?.focus??(bot.post?bot.lastSeen:watching&&bot.watch.look);
   const faceSound=focus&&clear(routes.walls,bot.source,{...focus,y:1.61});
-  const target=visible||hiding?bot.lastSeen:faceSound?focus:bot.goal;
+  const target=bot.plan?.kind==='evade'?bot.goal:visible||hiding?bot.lastSeen:faceSound?focus:bot.goal;
   turnTowards(bot,target,dt,visible);
 }

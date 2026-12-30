@@ -1,187 +1,152 @@
 import * as T from 'three';
-import {group,box,cyl,solid} from './mesh.js';
-import {sides,halfPi,iron,dark,black} from './mechanics.js';
+import {group,box,cyl,solid,bake} from './mesh.js';
+import {sides,halfPi,iron,dark} from './mechanics.js';
 
-const alloy=0xd6e0ea, bright=0xf3f6fa, gunmetal=0x8394a7, graphite=0x313a47;
+const nickel=0xe0d4c7,slate=0x848893;
 
-function shoulder(body,kit,s,hero){
-  const {shell,rod,plate,screw}=kit;
-  const cap=group(body,.365*s,1.649,.004);
-  cap.rotation.z=-s*.18;
-  // Nested pauldrons leave a narrow reveal at the lower edge.
-  shell(cap,graphite,[[-.128,.074,.081],[-.115,.11,.119],[-.09,.124,.135],
-    [-.02,.135,.146],[.063,.118,.128],[.102,.079,.086]],.9);
-  shell(cap,gunmetal,[[-.11,.104,.118],[-.104,.119,.13],[-.061,.132,.14],
-    [-.056,.129,.134]],.92);
-  shell(cap,alloy,[[-.05,.128,.139],[-.044,.138,.152],[.007,.14,.154],[.04,.136,.147],
-    [.076,.123,.134],[.11,.098,.107],[.131,.064,.078],[.143,.031,.042],[.146,0,0]],.95);
-  shell(cap,iron,[[-.041,.139,.1525],[-.036,.14,.154]],.95);
-  const pivot=group(cap,s*.102,.036,.088);
-  pivot.rotation.set(-.29,s*.82,0,'YXZ');
-  for(const [color,r,d,h] of [[iron,.071,0,.03],[bright,.065,.016,.005],[gunmetal,.061,.021,.006],
-    [dark,.042,.026,.004],[alloy,.031,.028,.004],[iron,.022,.03,.004]]){
-    cyl(pivot,color,0,0,d,r,h,halfPi,0,0,hero?32:16);
+// A flat forged strip with rolled edges, from sternum to shoulder blade.
+// Reverse the sweep on the other side so the outward normal stays outward.
+function rib(body,s,i,hero){
+  const w=.205-.016*i,z=.155-.013*i,y=1.605-.091*i;
+  const points=[[.042,y,z],[w*.53,y+.005,z*.924],[w*.87,y+.031,z*.55],
+    [w,y+.071,.006],[w*.85,y+.114,-z*.52],[w*.51,y+.144,-z*.832],[.04,y+.152,-z*.888]];
+  if(s<0)points.reverse();
+  const path=new T.CatmullRomCurve3(points.map(([x,y,z])=>new T.Vector3(s*x,y,z)));
+  const section=[[1,-.85,.85],[1,-.72,.89],[1,.71,.99],[1,.85,1.68],[.75,1,2.1],[-.76,1,1.24],
+    [-1,.76,.58],[-1,-.76,.49],[-.74,-1,.56],[.74,-1,1.35]];
+  const steps=hero?42:16,n=section.length;
+  const vertices=[],colors=[],uv=[],indices=[];
+  const base=new T.Color(0xbbbab9);
+  for(let j=0;j<=steps;j++){
+    const t=j/steps,p=path.getPoint(t),axis=path.getTangent(t);
+    const out=new T.Vector3(-axis.z,0,axis.x).normalize();
+    const up=out.clone().cross(axis);
+    const half=.013+.005*Math.sin(Math.PI*t)-i*.00075;
+    for(const [k,[a,b,light]] of section.entries()){
+      const point=p.clone().addScaledVector(out,a*.01).addScaledVector(up,b*half);
+      vertices.push(...point);uv.push(t*1.35,.27+i*.21+b*.052);
+      colors.push(base.r*light,base.g*light,base.b*light);
+      if(!j)continue;
+      const l=j*n+k,r=j*n+(k+1)%n;
+      indices.push(l-n,l,r,r,r-n,l-n);
+    }
   }
-  for(const side of sides)screw(pivot,side*.052,0,.025,.004);
-  const outer=group(cap,.119*s,-.067,.01);
-  outer.rotation.y=s*halfPi;
-  plate(outer,gunmetal,[[-.083,.019],[.084,.019],[.062,-.058],[0,-.077],[-.062,-.058]],-.04,.044,.006);
-  box(outer,dark,0,-.024,.012,.093,.017,.007,.003);
-  rod(cap,iron,[-.063*s,.108,.073],[-.058*s,-.04,.138],.0024);
+  addBand(body,vertices,colors,uv,indices);
 }
 
-// Sweep rounded contours over the convex breastplate, including its rolled edge.
-const depth=(x,y)=>.059-1.11*(x-.132)**2-.94*(y-.045)**2;
-function breastplate(parent,side,outline,hero){
-  const ring=[];
-  for(const [i,[x,y]] of outline.entries()){
-    const [px,py]=outline.at(i-1),[nx,ny]=outline[(i+1)%outline.length];
-    for(let j=0;j<=(hero?4:2);j++){
-      const t=j/(hero?4:2),a=.22*(1-t)**2,b=.22*t*t;
-      ring.push([x+(px-x)*a+(nx-x)*b,y+(py-y)*a+(ny-y)*b]);
-    }
-  }
-  if(side<0)ring.reverse();
-  const shift=side>0?.382:0;
-  const positions=[.132*side,.045,depth(.132,.045)],indices=[],uv=[.4364+shift,.37375];
-  const profile=[[.44,0],[.78,0],[.93,0],[.975,-.002],[1,-.008],[1,-.016],[.98,-.055]];
-  for(const [i,[scale,inset]] of profile.entries()){
-    for(const [j,[u,v]] of ring.entries()){
-      const x=.132+(u-.132)*scale,y=.045+(v-.045)*scale;
-      positions.push(x*side,y,depth(x,y)+inset);
-      uv.push(.08+shift+2.7*x,.25+2.75*y);
-      const n=ring.length,k=1+i*n+j,l=1+i*n+(j+1)%n;
-      if(i===0)indices.push(0,l,k);
-      else indices.push(k-n,l,k,k-n,l-n,l);
-    }
-  }
+function addBand(body,vertices,colors,uv,indices){
   const geo=new T.BufferGeometry();
-  geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
-  geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  for(const [name,data,size] of [['position',vertices,3],['uv',uv,2],['color',colors,3]])
+    geo.setAttribute(name,new T.Float32BufferAttribute(data,size));
   geo.setIndex(indices);geo.computeVertexNormals();
-  // Use the surface derivative across the broad face to keep highlights continuous.
-  const {normal,position}=geo.attributes;
-  for(let i=0;i<1+2*ring.length;i++){
-    normal.setXYZ(i,2.22*(position.getX(i)-side*.132),1.88*(position.getY(i)-.045),1);
-  }
-  geo.normalizeNormals();
-  // A rubbed lip catches the light while the return below it stays in shadow.
-  const tint=new T.Color(alloy),colors=new Float32Array(position.count*3);
-  const polish=[1,1,1.04,1.35,1.14,.72,.44];
-  for(let i=0;i<position.count;i++){
-    const factor=i===0?1:polish[Math.floor((i-1)/ring.length)];
-    colors.set([tint.r*factor,tint.g*factor,tint.b*factor],i*3);
-  }
-  geo.setAttribute('color',new T.BufferAttribute(colors,3));
-  const plate=new T.Mesh(geo,solid);
-  parent.add(plate);
+  body.add(new T.Mesh(geo,solid));
 }
 
-function chest(body,kit,s,hero){
-  const {plate,screw}=kit;
-  const pec=group(body,0,1.539,.223);
-  pec.rotation.set(-.148,s*.318,.024*s,'YXZ');
-  const panel=(obj,mat,path,z,d,r)=>plate(obj,mat,path.map(([x,y])=>[s*x,y]),z,d,r);
-  const front=[[.005,.095],[.047,.118],[.119,.18],[.206,.173],[.251,.134],[.28,.077],
-    [.274,.015],[.235,-.053],[.103,-.065],[.058,-.05],[.006,-.015]];
-  panel(pec,dark,front,-.115,.11,.009);
-  breastplate(pec,s,front,hero);
-  // Fine inset fasteners and cooling slots face outwards with the breastplate.
-  for(const [x,y] of [[.031,.076],[.109,.147],[.225,.115],[.223,-.025],[.086,-.035]]){
-    screw(pec,s*x,y,depth(x,y)-.001,.005);
+// A curved shoulder bridge follows two rails, from the chest plate
+// around the side of the neck to the rear shoulder blade.
+function yoke(body,s,hero){
+  const rail=points=>new T.CatmullRomCurve3(points.map(([x,y,z])=>new T.Vector3(x*s,y,z)));
+  const inner=rail([[.148,1.826,.139],[.112,1.878,.07],[.095,1.889,-.013],
+    [.088,1.85,-.094],[.06,1.795,-.12]]);
+  const outer=rail([[.234,1.826,.104],[.246,1.852,.073],[.242,1.864,.041],[.207,1.876,-.063],
+    [.168,1.834,-.113],[.145,1.778,-.121]]);
+  const section=[[0,-.006,1.25],[.04,0,1.74],[.09,0,1],[.91,0,.91],[.96,-.001,1.74],
+    [1,-.005,1.31],[1,-.031,.7],[.96,-.034,.44],[.04,-.032,.38],[0,-.028,.45]];
+  const steps=hero?28:12,n=section.length;
+  const vertices=[],colors=[],uv=[],indices=[];
+  const base=new T.Color(slate);
+  for(let i=0;i<=steps;i++){
+    const t=i/steps,a=inner.getPoint(t),b=outer.getPoint(t);
+    for(const [k,[u,y,shine]] of section.entries()){
+      const point=a.clone().lerp(b,u);point.y+=y;
+      vertices.push(...point);uv.push(t*.74,u*.21+y);
+      colors.push(base.r*shine,base.g*shine,base.b*shine);
+      if(!i)continue;
+      const l=i*n+k,r=i*n+(k+1)%n;
+      if(s>0)indices.push(l-n,r-n,l,l,r-n,r);
+      else indices.push(l-n,l,r-n,l,r,r-n);
+    }
   }
-  const vent=group(pec,s*.167,.103,depth(.167,.103)+.001);
-  vent.rotation.set(-.108,s*.077,s*.148);
-  box(vent,0x9ca9be,0,0,-.001,.081,.063,.004,.002);
-  for(let i=0;i<5;i++){
-    box(vent,dark,(i-2)*.013,0,.002,.007,.043,.004,.002,0,0,s*.14);
-  }
-  for(let i=0;i<3;i++){
-    const slot=group(pec,s*(.114+i*.026),-.058+i*.002,.025);
-    slot.rotation.z=.13*s;
-    box(slot,iron,0,-.016,0,.013,.047,.015,.003);
-    box(slot,black,0,-.014,.009,.006,.038,.003,.001);
-  }
-  // The lower edge follows the arch of the rib cage.
-  panel(pec,gunmetal,[[.008,-.022],[.116,-.053],[.226,-.025],[.258,.018],[.28,-.057],
-    [.208,-.178],[.099,-.145],[.048,-.099],[.009,-.092]],-.12,.122,.009);
-  panel(pec,iron,[[.067,-.124],[.1,-.15],[.21,-.183],[.247,-.14],[.21,-.16],
-    [.128,-.142]],-.011,.021,.004);
-  const port=group(pec,s*.209,-.104,.013);
-  cyl(port,iron,0,0,0,.031,.007,halfPi,0,0,18);
-  cyl(port,dark,0,0,.004,.024,.004,halfPi,0,0,18);
-  for(let i=-1;i<=1;i++)box(port,gunmetal,.011*i,0,.008,.004,.031,.004,.001,0,0,-.21*s);
+  addBand(body,vertices,colors,uv,indices);
+}
 
-  const back=group(body,s*.105,1.538,-.141);
-  back.rotation.y=Math.PI-.32*s;
-  panel(back,gunmetal,[[-.046,.164],[.065,.155],[.115,.104],[.105,-.039],
-    [.026,-.148],[-.081,-.099],[-.133,.06]],-.096,.057,.014);
-  for(let i=0;i<4;i++)box(back,dark,0,.048-i*.026,-.022,.126,.012,.018,.003,0,0,-.25*s);
+// Stencilled cut-outs in the same vertex-colour batch as the collar.
+// Splitting the zero lets a thin dark bridge show through the middle.
+function serial(parent){
+  const ink=0xffecd1;
+  for(const s of sides){
+    box(parent,ink,-.016,.021*s,.024,.019,.006,.001);
+    for(const x of [-.027,-.005])
+      box(parent,ink,x,.011*s,.024,.007,.017,.001);
+  }
+  box(parent,ink,.017,0,.024,.008,.047,.001);
+  box(parent,ink,.011,.017,.024,.013,.007,.001,0,0,.56);
+  box(parent,ink,.017,-.021,.024,.021,.006,.001);
+  // Keep the entire stencil together when detail drops at a distance.
+  for(const stroke of parent.children)stroke.userData.tint=new T.Color(ink).multiplyScalar(5);
+  bake(parent);
 }
 
 export function armor(body,kit,hero){
-  const {shell,plate,screw}=kit;
-  shell(body,gunmetal,[[1.319,.182,.128],[1.35,.24,.155],[1.462,.292,.191],
-    [1.587,.319,.189],[1.659,.295,.168],[1.706,.243,.151],[1.732,.16,.13]],.78);
-  shell(body,graphite,[[1.683,.186,.157],[1.692,.215,.16],[1.741,.15,.128],[1.765,.128,.112]]);
-  shell(body,gunmetal,[[1.743,.158,.147],[1.762,.156,.141],[1.777,.124,.119]]);
-  for(const s of sides){
-    shoulder(body,kit,s,hero);
-    chest(body,kit,s,hero);
-  }
-  // Rubber bellows, floating abdominal armour and a belt with a recessed latch.
-  for(let i=0;i<5;i++){
-    const y=1.124+i*.055,w=.186+.011*i,d=.138+.009*i;
-    shell(body,graphite,[[y,w-.014,d-.01],[y+.008,w,d],[y+.042,w+.009,d+.004],[y+.05,w-.008,d]],.69);
-    plate(body,i===4?iron:dark,[[-.12,y+.046],[-.089,y+.007],[-.055,y],
-      [.055,y],[.089,y+.007],[.12,y+.046]],d-.023,.042,.004);
-    for(const s of sides)box(body,iron,s*.094,y+.036,d+.02,.024,.006,.004,.001);
-  }
-  plate(body,graphite,[[-.087,1.688],[.087,1.688],[.035,1.611],[.03,1.504],[-.03,1.504],[-.035,1.611]],.153,.056,.006);
-  for(let j=0;j<3;j++)box(body,iron,0,1.675-j*.014,.216,.121-j*.026,.006,.006,.002);
-  box(body,gunmetal,0,1.573,.221,.018,.12,.021,.004);
-  plate(body,alloy,[[-.066,1.421],[-.021,1.517],[.021,1.517],[.066,1.421],
-    [.024,1.443],[-.024,1.443]],.139,.081,.006);
-  screw(body,0,1.475,.226,.007);
-  shell(body,iron,[[.931,.083,.086],[.959,.158,.121],[1.006,.207,.142],[1.065,.21,.139]],.77);
-  shell(body,dark,[[1.031,.208,.15],[1.037,.222,.155],[1.119,.22,.155],[1.126,.21,.146]],.63);
-  plate(body,gunmetal,[[-.095,1.065],[.095,1.065],[.061,.948],[.028,.914],
-    [-.028,.914],[-.061,.948]],.101,.049,.008);
-  box(body,alloy,0,1.079,.163,.136,.076,.027,.008);
-  box(body,dark,0,1.08,.177,.09,.04,.011,.005);
-  box(body,gunmetal,0,1.08,.183,.068,.025,.004,.001);
+  const {plate,screw,rod}=kit;
   for(const s of sides){
     for(let i=0;i<3;i++){
-      const a=s*(.57+i*.51);
-      const pouch=group(body,.221*Math.sin(a),1.081,.16*Math.cos(a));
-      pouch.rotation.y=a;
-      box(pouch,graphite,0,0,0,.081,.112,.064,.01);
-      box(pouch,iron,0,.02,.031,.079,.051,.014,.005);
-      box(pouch,dark,0,-.008,.038,.024,.026,.006,.002);
+      rib(body,s,i,hero);
+      const y=1.605-.091*i,z=.155-.013*i;
+      box(body,slate,s*.043,y,z,.017,.025-.001*i,.019,.004);
+      screw(body,.051*s,y,z+.01,.006);
+      rod(body,iron,[s*.04,y,z-.007],[.019*s,y,z-.024],.009);
+      const clasp=group(body,s*.042,y+.152,-z*.888);
+      clasp.rotation.y=Math.PI;
+      box(clasp,slate,0,0,0,.03,.026-.001*i,.019,.004);
+      screw(clasp,-s*.008,0,.011,.0056);
     }
-    const back=group(body,s*.077,1.524,-.183);
-    box(back,graphite,0,0,0,.128,.284,.078,.021);
-    for(let j=0;j<6;j++)box(back,iron,0,.093-.032*j,-.041,.104,.013,.014,.002);
+    const collar=group(body,.126*s,1.803,.132);
+    collar.rotation.set(-.091,s*.355,-s*.05,'YXZ');
+    const outline=[[.063,.059],[.099,.054],[.11,.039],[.078,-.004],[.074,-.068],[.059,-.075],
+      [-.029,-.075],[-.081,-.103],[-.11,-.109],[-.111,-.072],[-.035,.001]];
+    const panel=(c,shape,z,d,b)=>plate(collar,c,shape.map(([x,y])=>[x*s,y]),z,d,b);
+    panel(iron,outline,-.061,.059,.006);
+    panel(0x9d9da2,outline,-.012,.025,.005);
+    for(const [x,y,r] of [[.056,.018,.009],[.055,-.059,.004],[-.056,-.069,.006],[-.09,-.088,.006]]){
+      screw(collar,x*s,y,.018,r);
+    }
+    if(s<0&&hero){
+      const label=group(collar,-.015,-.041,-.002);
+      label.scale.set(1.13,1.08,1);serial(label);
+    }
+    // Rolled shoulder yoke, rising behind the neck and tapering into the chest.
+    yoke(body,s,hero);
+    kit.cable(body,iron,.016,[s*.157,1.843,.117],[s*.128,1.875,.038],
+      [s*.103,1.871,-.049],[s*.096,1.81,-.101]);
+    kit.loom(body,0x444549,.018,[s*.041,1.9,.065],[s*.107,1.821,.103],
+      [s*.132,1.767,.089],[s*.148,1.702,.043]);
+    const back=group(body,.131*s,1.808,-.091);
+    back.rotation.y=Math.PI-.29*s;
+    plate(back,slate,[[.117,.02],[.049,.052],[-.016,.046],[-.079,.024],[-.106,-.02],
+      [-.084,-.037],[-.028,-.002],[.01,.003],[.094,-.028]].map(([x,y])=>[s*x,y]),-.029,.065,.005);
+    for(const x of [-.066,.089])screw(back,x*s,.004,.043,.005);
+    kit.loom(body,0x686667,.017,[s*.042,1.9,-.058],[s*.093,1.771,-.084],
+      [s*.073,1.668,-.097],[s*.094,1.531,-.086],[s*.05,1.386,-.072],[s*.024,1.247,-.053]);
+    kit.loom(body,0x67636a,.014,[s*.123,1.771,-.046],[s*.12,1.661,-.084],
+      [s*.098,1.503,-.061],[s*.043,1.394,-.084],[s*.04,1.221,-.067]);
+    rod(body,iron,[.19*s,1.769,.057],[.115*s,1.691,.089],.021);
   }
-}
-
-export function armCover(parent,kit,shoulder,elbow,wrist,side){
-  const {shell,plate,screw}=kit;
-  for(const [start,end,upper] of [[shoulder,elbow,true],[elbow,wrist,false]]){
-    const wrap=group(parent,...start);
-    const dir=wrap.position.clone().set(...end).sub(wrap.position),length=dir.length();
-    wrap.quaternion.setFromUnitVectors(dir.clone().set(0,-1,0),dir.normalize());
-    wrap.rotateY(.25*side);
-    const sleeve=(mat,profile)=>shell(wrap,mat,profile.map(([t,r])=>[-length*t,r,r*.99]),.86);
-    sleeve(dark,[[.96,.041],[.91,.056],[.79,.069],[.4,.085],[.14,.074],[.05,.05]]);
-    sleeve(upper?gunmetal:graphite,[[.846,.061],[.8,.077],[.52,.092],[.365,.098],[.2,.091],[.164,.07]]);
-    sleeve(upper?iron:alloy,[[.31,.094],[.283,.101],[.204,.095],[.19,.088]]);
-    sleeve(iron,[[.93,.048],[.898,.061],[.847,.062],[.823,.059]]);
-    const pad=group(wrap,0,-.51*length,.084);
-    pad.rotation.x=.112;
-    plate(pad,upper?graphite:gunmetal,[[-.059,.19*length],[.055,.19*length],[.067,.09*length],
-      [.036,-.268*length],[0,-.31*length],[-.04,-.249*length]],-.028,.035,.005);
-    for(let j=-1;j<=1;j++)box(pad,dark,j*.022,.075*length,.013,.009,.092*length,.003,.001);
-    screw(pad,0,-.182*length,.014,.005);
+  // Individually bevelled vertebrae follow both sides of the cable trunk.
+  for(const front of sides){
+    const chain=group(body);if(front<0)chain.rotation.y=Math.PI;
+    const count=front>0?7:10;
+    for(let i=0;i<count;i++){
+      const h=i/(count-1),y=1.248+i*(front>0?.074:.068);
+      const z=front>0?.096+.064*Math.sin(1.72*h):.081+.058*Math.sin(h*2.08)-.024*h**8;
+      const width=.038+.013*h;
+      const link=group(chain,0,y,z);
+      link.rotation.x=front>0?.21*(1-h):.16*Math.cos(h*2.08)-.327*h**8;
+      box(link,dark,0,0,-.023,width+.008,.078,.05,.008);
+      box(link,0xb6b0a7,0,0,.002,width,.061,.033,.005);
+      box(link,0xbab6b0,0,-.004,.016,width-.005,.048,.009,.002);
+      box(link,nickel,0,.021,.018,width-.006,.003,.006);
+      cyl(link,slate,0,-.037,-.006,.012,width*.92,0,0,halfPi);
+    }
   }
 }

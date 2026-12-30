@@ -57,7 +57,10 @@ export function crate(g,m,print,style=0){
   const banded=style>=2;
   const metal=style===3?0x303438:0x62625b;
   const board=(parent,x,y,z,w,h,d,angle=0,axis='x',tint=1)=>{
-    const part=box(parent,m.wood,x,y,z,w,h,d,.006,0,0,angle);
+    // Reserve bevel geometry for the frame and braces. The thin slats
+    // and pallet blocks mostly meet other boards edge-to-edge.
+    const bevel=y>.18&&d>.05&&h>.07?.006:0;
+    const part=box(parent,m.wood,x,y,z,w,h,d,bevel,0,0,angle);
     part.userData.timber={axis,tint:tint*(.84+rng()*.22)};
     return part;
   };

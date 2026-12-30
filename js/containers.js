@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {box,cyl,panel,group} from './mesh.js';
 import {paint} from './materials.js';
+import {enamelMaps} from './surfaces.js';
 import {random} from './config.js';
 
 const rng=random(80341),pi=Math.PI;
@@ -10,6 +11,9 @@ function lettering(c,msg,x,y,height,width,color){
 }
 // Patina is continuous over all the corrugations. Scuffs collect near the ground and welds.
 function sheetTexture(base,ink,index){
+  const mask=document.createElement('canvas').getContext('2d');
+  mask.canvas.width=768;mask.canvas.height=384;
+  mask.scale(.5,.5);mask.fillRect(0,0,1536,768);
   const marks=paint(1536,768,(c,w,h)=>{
     c.fillStyle=base;c.fillRect(0,0,w,h);
     const f=c.createLinearGradient(0,0,0,h);
@@ -23,6 +27,14 @@ function sheetTexture(base,ink,index){
       c.fillRect(rng()*w,rng()*h,62+rng()*110,40+rng()*148);
     }
     lettering(c,'S12',64,185,119,252,ink);
+    c.save();c.translate(146,465);c.rotate(-.048);
+    c.fillStyle='#d5d3c4';c.fillRect(0,0,171,94);
+    lettering(c,'ANTHROPIC',11,23,17,145,'#282e33');
+    for(let i=0;i<38;i++){
+      c.fillStyle='#383736';c.fillRect(11+3.89*i,30,1+i%3,34);
+    }
+    lettering(c,'AX3    /    '+(11397+index*1843),11,84,16,143,'#353734');
+    c.restore();
     lettering(c,'SCTU  '+(724631+index*247)+'  8',1180,91,46,298,ink);
     lettering(c,'22G1',1180,148,45,128,ink);
     c.fillStyle='#edb62f';c.fillRect(1220,220,49,60);c.strokeStyle='#271f18';c.lineWidth=3;c.strokeRect(1220,220,49,60);
@@ -33,17 +45,22 @@ function sheetTexture(base,ink,index){
       const fade=c.createLinearGradient(x,y,x,y+11+r*10);
       fade.addColorStop(0,'#71331595');fade.addColorStop(1,'#6b321400');
       c.fillStyle=fade;c.fillRect(x,y,r*.54,11+r*10);
+      mask.fillStyle='#ff00004d';mask.fillRect(x,y,r*.54,11+r*10);
+      mask.fillStyle='#ff0000cc';
       for(let j=0;j<20;j++){
         c.fillStyle=j%3?'#582a10aa':'#a0551ea0';
-        c.fillRect(x+(rng()-.5)*r*1.35,y+(rng()-.5)*r*2,rng()*r*.62,rng()*r*.51);
+        const dx=x+(rng()-.5)*r*1.35,dy=y+(rng()-.5)*r*2,dw=rng()*r*.62,dh=rng()*r*.51;
+        c.fillRect(dx,dy,dw,dh);mask.fillRect(dx,dy,dw,dh);
       }
     }
     for(let i=0;i<9500;i++){
-      c.fillStyle=i%3?'#28140b4a':'#ffe6ad5b';
-      c.fillRect(rng()*w,rng()*h,1+rng()**7*11,rng()*2.2);
+      const x=rng()*w,y=rng()*h,dw=1+rng()**7*11,dh=rng()*2.2;
+      c.fillStyle=i%3?'#28140b4a':'#d5d5c682';
+      mask.fillStyle=i%3?'#ff000075':'#00ff00';
+      c.fillRect(x,y,dw,dh);mask.fillRect(x,y,dw,dh);
     }
   });
-  return marks;
+  return {map:marks,...enamelMaps(mask,index)};
 }
 function decal(map){
   return new T.MeshStandardMaterial({map,transparent:true,depthWrite:false,roughness:.72});
@@ -51,7 +68,8 @@ function decal(map){
 export function containerPaint(m){
   return [['#d58752',0xc9743b,0x904321,'#fffae7'],['#e1b848',0xd1a43b,0x936722,'#201812']].map(([base,color,edge,ink],index)=>{
     const sheet=m.container.clone();
-    sheet.vertexColors=false;sheet.name='corrugated';sheet.map=sheetTexture(base,ink,index);
+    sheet.vertexColors=false;sheet.name='corrugated';
+    Object.assign(sheet,sheetTexture(base,ink,index));
     const table=decal(paint(384,576,(c,w,h)=>{
       const rows=['SCTU '+(724631+index*247)+' 8','22G1','','MAX GROSS     30 480 KG','                         67 200 LB','TARE                2 240 KG','NET                 28 240 KG','','CU. CAP.         33.2 CU.M.'];
       rows.forEach((s,i)=>lettering(c,s,8,66+i*59,i<2?59:39,360,ink));
@@ -73,7 +91,9 @@ function corrugated(g,mat,width,height){
   for(let i=0;i<folds;i++)for(let j=0;j<profile.length-1;j++){
     for(const [col,top] of [[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]]){
       const [phase,z]=profile[j+col],u=(i+phase)/folds;
-      vertices.push(-width/2+(i+phase)*pitch,.117+top*height,z);uv.push(u,top);
+      // A press into the lower corrugations leaves the structural frame intact.
+      const dent=.049*Math.max(0,1-Math.abs(u-.756)*12);
+      vertices.push(-width/2+(i+phase)*pitch,.117+top*height,z-dent*(1-top));uv.push(u,top);
     }
   }
   const geo=new T.BufferGeometry();
@@ -106,15 +126,15 @@ export function container(g,m,w,h,coat){
       box(door,color,0,h/2,.016,1.146,h-.301,.077,.016);
       for(const y of [.23,.89,1.24,1.99,2.766])box(door,edge,0,y,.067,1.13,.061,.041,.012);
       for(const y of [.38,1.01,2.13,2.68]){
-        box(door,edge,side*.553,y,.098,.159,.119,.052,.006);
+        box(door,edge,side*.553,y,.098,.159,.119,.052);
         cyl(door,0x73523c,side*.588,y,.119,.042,.158);
       }
       for(const k of [-1,1]){
         const x=k*.366;
         cyl(door,m.silver,x,1.502,.105,.023,2.834);
         for(const y of [.19,.76,1.23,2.06,2.84]){
-          cyl(door,0x897562,x,y,.105,.042,.091);
-          box(door,edge,x,y,.064,.125,.061,.075,.007);
+          cyl(door,0x897562,x,y,.105,.042,.091,0,0,0,8);
+          box(door,edge,x,y,.064,.125,.061,.075);
         }
         box(door,m.silver,x-.109*k,.768,.145,.252,.035,.038,.007,0,0,k*.093);
         box(door,0x554435,x-.206*k,.77,.145,.053,.136,.065,.008);

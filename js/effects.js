@@ -1,20 +1,14 @@
 import * as T from 'three';
 import { CFG } from './config.js';
-import { paint } from './materials.js';
+import {impactMaterials} from './impacts.js';
 
 export class Effects {
   constructor(scene,m,flash){
     this.lamp=flash;
     this.marks=[];this.index=0;this.flashes=[];
     const plane=new T.PlaneGeometry(.097,.097);
-    const bullet=new T.MeshBasicMaterial({map:paint(64,64,c=>{
-      c.lineWidth=2;c.strokeStyle='#191e22';
-      for(let i=0;i<13;i++){
-        c.beginPath();c.moveTo(32,32);c.lineTo(32+Math.cos(i*.483)*31,32+Math.sin(i*.483)*31);c.stroke();
-      }
-      c.fillStyle='#b8a78d';c.beginPath();c.arc(32,32,21,0,Math.PI*2);c.fill();
-      c.fillStyle='#1f1815';c.beginPath();c.arc(31,32,17,0,Math.PI*2);c.fill();
-    }),transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
+    this.substrates=impactMaterials();
+    const bullet=this.substrates.metal;
     for(let i=0;i<CFG.marks;i++){
       const dot=new T.Mesh(plane,bullet);
       this.marks.push(dot);scene.add(dot);
@@ -32,11 +26,13 @@ export class Effects {
     this.lamp.position.copy(pos);this.lamp.color.set(color);
     this.lamp.intensity=this.max=strength;this.age=this.duration=life;
   }
-  mark(at,normal){
+  mark(at,normal,type='metal'){
     const o=this.marks[this.index++%CFG.marks];
+    o.material=this.substrates[type]||this.substrates.metal;
+    o.scale.setScalar(type==='glass'?3.26:type==='wood'?1.43:type==='concrete'?1.22:1);
     o.visible=true;o.position.copy(at).addScaledVector(normal,.008);
     o.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),normal);
-    o.rotateZ(Math.random()*6.28);
+    o.rotateZ((Math.random()-.5)*(type==='wood'?.38:6.28));
   }
   flash(start,end,enemy=false,showFlare=true){
     const e=this.flashes.find(f=>f.life<=0)??this.flashes[0];

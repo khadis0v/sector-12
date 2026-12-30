@@ -17,7 +17,7 @@ export function fbm(x,y,n=4,m=n){
   return noise(x,y,n,m)*.48+noise(x,y,n*2,m*2)*.27+noise(x,y,n*4,m*4)*.16+noise(x,y,n*8,m*8)*.09;
 }
 export function dataTexture(data,n,repeatX=1,repeatY=repeatX){
-  const t=new T.DataTexture(data,n,n,T.RGBAFormat);
+  const t=new T.DataTexture(data,n,data.length/(4*n),T.RGBAFormat);
   t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(repeatX,repeatY);
   t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;
   t.generateMipmaps=true;t.anisotropy=4;t.needsUpdate=true;
@@ -36,7 +36,7 @@ const profiles={
 function textureSet(kind){
   const [n,rx,ry,r0,metal0,intensity]=profiles[kind],rng=random(511+kind.charCodeAt(1));
   const size=n*n, color=new Uint8ClampedArray(size*4), orm=new Uint8ClampedArray(size*4);
-  const normals=new Uint8ClampedArray(size*4),height=new Float32Array(size);
+  const height=new Float32Array(size);
   const isMetal=['steel','coat','rust'].includes(kind);
   const wear=new Float32Array(size);
   for(let i=0;i<(isMetal?156:kind==='floor'?13:5);i++){
@@ -69,7 +69,9 @@ function textureSet(kind){
           h-=brick*exposed*.32;c-=(brick*41+24)*exposed;green-=.12*exposed;blue-=.18*exposed;
           c-=22*noise(u,v,118,3);
         }
-        rough=clamp(rough,.75,.95);ao-=cut*.28+pits*.22+seam*.31;
+        const polish=kind==='floor'?sat(.28+blotch*2.7+fine*.48):0;
+        rough=clamp(rough-.29*polish+.18*(cut+pits+seam),.45,.96);
+        ao-=cut*.28+pits*.22+seam*.31;
         break;
       }
       case 'wood':{
@@ -79,8 +81,8 @@ function textureSet(kind){
         const fibre=noise(f,v,227,8)-.5;
         const rings=Math.cos(knot*181)*Math.exp(-knot*27);
         const vein=Math.sin(f*725+line*4.6+blotch*2.7)*.5;
-        h+=line*.29+fibre*.104+rings*.22+vein*.054+grain*.096;
-        c=178+line*91+blotch*54+grain*35+fibre*27+vein*15+rings*63-cut*55;
+        h+=line*.395+fibre*.164+rings*.22+vein*.054+grain*.096;
+        c=182+line*119+blotch*64+grain*36+fibre*49+vein*15+rings*63-cut*55;
         green=.763;blue=.565;ao-=cut*.16;rough=clamp(rough+line*.14,.55,.85);break;
       }
       case 'rubber':
@@ -105,6 +107,14 @@ function textureSet(kind){
     if(kind!=='paint')color[i+3]=255;
     height[j]=h;orm[i]=ao*255;orm[i+1]=rough*255;orm[i+2]=metal*255;orm[i+3]=255;
   }
+  const tex=bytes=>dataTexture(new Uint8Array(bytes.buffer),n,rx,ry);
+  const map=tex(color),normalMap=heightNormals(height,n,rx,ry),packed=tex(orm);
+  map.colorSpace=T.SRGBColorSpace;
+  return {map,normalMap,normalScale:new T.Vector2(intensity,intensity),
+    aoMap:packed,roughnessMap:packed,metalnessMap:packed,metalness:1,roughness:1};
+}
+function heightNormals(height,n,rx=1,ry=1){
+  const size=height.length,normals=new Uint8ClampedArray(size*4);
   for(let j=0;j<size;j++){
     const i=j*4,x=j%n,y=j-x;
     const a=height[y+(x+n-1)%n]-height[y+(x+1)%n];
@@ -113,11 +123,25 @@ function textureSet(kind){
     normals[i]=127.5+a*length;normals[i+1]=127.5+b*length;
     normals[i+2]=127.5+length;normals[i+3]=255;
   }
-  const tex=bytes=>dataTexture(new Uint8Array(bytes.buffer),n,rx,ry);
-  const map=tex(color),normalMap=tex(normals),packed=tex(orm);
-  map.colorSpace=T.SRGBColorSpace;
-  return {map,normalMap,normalScale:new T.Vector2(intensity,intensity),
-    aoMap:packed,roughnessMap:packed,metalnessMap:packed,metalness:1,roughness:1};
+  return dataTexture(new Uint8Array(normals.buffer),n,rx,ry);
+}
+// Mask drawn with the paint artwork. Red is porous oxide, green exposed steel.
+export function enamelMaps(mask,index){
+  const {width:w,height:h}=mask.canvas,rng=random(592+index);
+  const marks=mask.getImageData(0,0,w,h).data;
+  const relief=new Float32Array(w*h),orm=new Uint8ClampedArray(w*h*4);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const j=y*w+x,i=j*4,k=((h-y-1)*w+x)*4;
+    const oxide=marks[k]/255,steel=marks[k+1]/255;
+    const grain=rng()-.5,flow=noise(x/w,y/h,113,8)-.5;
+    relief[j]=grain*(.06+.31*oxide)+.09*flow+.21*oxide-.26*steel;
+    orm[i]=255-oxide*71-steel*26;
+    orm[i+1]=112+flow*37+grain*21+oxide*112-steel*63;
+    orm[i+2]=20*(1-oxide)+235*steel;orm[i+3]=255;
+  }
+  const packed=dataTexture(new Uint8Array(orm.buffer),w);
+  return {normalMap:heightNormals(relief,w),normalScale:new T.Vector2(.92,.92),
+    aoMap:packed,roughnessMap:packed,metalnessMap:packed};
 }
 export function palette(){
   const cache={};
@@ -129,8 +153,10 @@ export function palette(){
   }
 }
 // World-space baked contact, wetness, grease and large-scale variation in one RGBA map.
-export const puddles=[[-1.85,10.36,2.4,1.12],[2.65,11.91,1.74,.61],[-7.4,6.6,2.53,1.2],
- [9,1,1.87,2.2],[11,8,1.81,.78],[-10,-9,3.8,1.18],[4,-9,2.54,.8],[-1,-15,2.48,1],[3,4,1.96,.89]];
+export const puddles=[[.37,-19.45,3.285,1.215],[-2.35,-18.483,.94,.624],[-1.85,10.36,2.4,1.12],[2.65,11.91,1.74,.61],[-7.4,6.6,2.53,1.2],
+ [9,1,1.87,2.2],[11,8,1.81,.78],[-10,-9,3.8,1.18],[4,-9,2.54,.8],[-1,-15,2.48,1],[3,4,1.96,.89],
+ [-.32,10.18,1.76,.69],[-13.2,1.68,3.4,.93],[14.5,-11.2,1.1,3.1],[-6.3,15.2,2.87,.63],
+ [-16.7,-13.6,1.17,3.2],[.8,-4.5,2.89,1.07],[.1,16.9,3.12,.96],[16.65,4.81,1.36,3.4]];
 export const groundSize=2*CFG.half+.2;
 export function groundMap(obstacles,existing){
   const n=768,bytes=new Uint8ClampedArray(existing?existing.image.data.buffer:n*n*4);
@@ -145,11 +171,15 @@ export function groundMap(obstacles,existing){
     for(const [a,b,w,h] of puddles){
       if(Math.abs(x-a)>2*w||Math.abs(z-b)>2*h)continue;
       const d=((x-a)/w)**2+((z-b)/h)**2;
-      wet=Math.max(wet,sat((1-d+f*2.7+dust*1.04)*6));
+      const bank=1-d+f*2.7+dust*1.04;
+      wet=Math.max(wet,.72*smooth(sat(bank*4.5))+.28*smooth(sat(bank+.83)));
       oil=Math.max(oil,sat((.86-d+f*2+dust*1.2)*3));
     }
-    const contact=1-.5*Math.exp(-Math.max(0,dist)*5)-.21*Math.exp(-Math.max(0,dist)*1.36);
-    const tracks=sat((.11-Math.abs(Math.abs(x+z*.073)-5.8))*18)*(1+f);
+    const contact=1-.56*Math.exp(-Math.max(0,dist)*5)-.21*Math.exp(-Math.max(0,dist)*1.36);
+        const axle=z<-9?Math.abs(Math.hypot(x-5.76,z+16.2)-5.76):Math.abs(x-5.76);
+    const treads=sat((.14-Math.abs(axle-.61))*21)*(z<-9&&x>5.8?0:1);
+    const tracks=sat((.11-Math.abs(Math.abs(x+z*.073)-5.8))*18)*(1+f)
+      +treads*sat(.89+f*2.7+.23*Math.cos((x*.52+z)*46)+dust);
     bytes[i*4]=contact*255;bytes[i*4+1]=wet*255;bytes[i*4+2]=oil*180;
     bytes[i*4+3]=199+f*77+dust*28-tracks*39-(dist<1?(1-dist)*(29+dust*115):0);
   }
