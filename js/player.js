@@ -88,31 +88,44 @@ export class Player {
     this.moving+=(pace-this.moving)*(1-Math.exp(-11*dt));
     this.sync();
   }
-  startFall(){
-    const c=this.camera,side=this.velocity.x*Math.cos(this.yaw)-this.velocity.z*Math.sin(this.yaw);
+  startFall(deaths){
+    const c=this.camera,cos=Math.cos(this.yaw),sin=Math.sin(this.yaw);
+    const back=deaths%2===0,side=this.velocity.x*cos-this.velocity.z*sin;
     const sign=Math.abs(side)>.5?Math.sign(side):Math.random()<.5?-1:1;
     const floor=floorHeight(this.walls,this.feet,CFG.radius);
-    const end=this.feet.clone();end.y=floor;
-    // Keep the eye on the supporting crate and sweep the sideways drift along cover.
-    const drift=floor>0?0:sign*.52;
-    slide(this.walls,end,.14,drift*Math.cos(this.yaw),-drift*Math.sin(this.yaw));
-    end.y+=.16;
-    this.fall={from:c.position.clone(),end,yaw:c.rotation.y,pitch:c.rotation.x,fov:c.fov,sign};
+    const base=this.feet.clone();base.y=floor;
+    const height=c.position.y-floor-.16;
+    // Buckling knees slow a standing collapse. In the air, carry the jump into the fall.
+    const gravity=this.grounded?5.6:9.81,vy=clamp(this.vy*.58,-2.2,3.8);
+    const speed=Math.sqrt(vy*vy+2*gravity*height);
+    const duration=clamp((vy+speed)/gravity,.42,1.02);
+    // Preserve some momentum, but don't slide off the supporting crate.
+    const reach=1-.34*this.crouch;
+    const dx=floor>0?0:reach*(back?.72*sin:sign*.62*cos)+this.velocity.x*.07;
+    const dz=floor>0?0:reach*(back?.72*cos:-sign*.62*sin)+this.velocity.z*.07;
+    this.fall={base,dx,dz,travel:0,height,vy,duration,back,sign,landed:false,
+      yaw:c.rotation.y,pitch:c.rotation.x,fov:c.fov,level:clamp(speed/4,.65,1.2)};
   }
   fallView(remaining){
     const f=this.fall,c=this.camera;
     if(!f)return;
-    const elapsed=CFG.respawn-remaining;
-    const t=Math.min(1,elapsed/(CFG.respawn-.3));
-    const lift=T.MathUtils.smoothstep(t,0,.24);
-    const roll=T.MathUtils.smoothstep(t,.06,1);
-    const bounce=Math.max(0,elapsed-(CFG.respawn-.3));
-    const recoil=Math.abs(Math.sin(bounce*24))*Math.exp(-14*bounce);
-    c.position.lerpVectors(f.from,f.end,roll);
-    c.position.y=T.MathUtils.lerp(f.from.y,f.end.y,t*t*(1.55-.55*t))+.074*recoil;
-    c.rotation.set(T.MathUtils.lerp(f.pitch,.08,roll)+.105*(lift-roll)-.04*recoil,
-      f.yaw-f.sign*.14*roll,-f.sign*(1.29*roll-.088*recoil),'YXZ');
-    c.fov=T.MathUtils.lerp(f.fov,65,lift);c.updateProjectionMatrix();c.updateMatrixWorld();
+    const elapsed=Math.max(0,CFG.respawn-remaining);
+    const t=Math.min(1,elapsed/f.duration),travel=T.MathUtils.smoothstep(t,0,1);
+    const step=travel-f.travel;
+    if(step>0)slide(this.walls,f.base,.14,step*f.dx,step*f.dz);
+    f.travel=travel;
+    const after=Math.max(0,elapsed-f.duration);
+    const settle=Math.sin(34*after)*Math.exp(-17*after)*f.level;
+    // Accelerate into contact, then let the head follow the shoulder a little.
+    const tilt=t*t*(2-t);
+    c.position.copy(f.base);
+    c.position.y+=.16+(1-t)*(f.height*(1+t)+f.vy*f.duration*t)-.032*settle;
+    c.rotation.set(T.MathUtils.lerp(f.pitch,f.back?1.48:.06,tilt)+(f.back?.09:-.055)*settle,
+      f.yaw-f.sign*(f.back?.06:.16)*travel,-f.sign*(f.back?.09:1.35)*(tilt+.085*settle),'YXZ');
+    const fov=T.MathUtils.lerp(f.fov,65,T.MathUtils.smoothstep(elapsed,0,.18));
+    if(c.fov!==fov){c.fov=fov;c.updateProjectionMatrix()}
+    c.updateMatrixWorld();
+    if(t===1&&!f.landed){f.landed=true;return f}
   }
   sync(){
     this.camera.position.copy(this.feet);this.camera.position.y+=CFG.eye-.69*this.crouch*this.crouch*(3-2*this.crouch);

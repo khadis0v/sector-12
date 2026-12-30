@@ -124,6 +124,10 @@ export class UI{
   mode(g){
     const paused=g.mode==='pause',start=g.mode==='menu',running=g.mode==='playing';
     document.body.dataset.mode=g.mode;
+    if(!g.deaths){
+      g.canvas.style.opacity='';
+      $('hud').style.opacity='';
+    }
     $('finish').hidden=!paused;
     $('menu').hidden=running;$('hud').hidden=!running;
     this.ranking.show(g.mode);
@@ -178,7 +182,15 @@ export class UI{
     const meter=$('health').querySelector('meter');
     if(meter.value!==p.hp)meter.value=p.hp;
     $('health').style.color=p.hp<=30?'#ff8b79':'';
-    const landed=g.revive>0&&g.revive<=.3;
+    const final=g.deaths>=CFG.lives;
+    if(final){
+      // Drive the fade from game time so pausing also freezes the last fall.
+      const t=Math.min(1,g.revive/(CFG.finalHold+.25));
+      const visible=t*t*(3-2*t);
+      g.canvas.style.opacity=.32+.68*visible;
+      $('hud').style.opacity=visible;
+    }
+    const landed=!final&&g.revive>0&&g.revive<=.3;
     $('revive').hidden=!landed;
     if(landed){
       text($('revive'),'Возрождение');
@@ -187,7 +199,7 @@ export class UI{
     $('shield').hidden=!g.shield;
     if(g.shield)text($('shield'),'Защита '+g.shield.toFixed(1)+' с');
     this.showDamage(p,g.time);
-    $('hit').hidden=w.hit<=0;
+    $('hit').hidden=w.hit<=0||p.hp<=0;
     const scoped=!!w.spec.scope&&p.zoom>.72;
     const cross=$('cross');
     $('scope').hidden=!scoped;cross.hidden=scoped||!!g.revive||!!w.spec.syringe;

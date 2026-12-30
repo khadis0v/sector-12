@@ -101,6 +101,19 @@ export class Sound {
       layer(this.noise,1050,530,.73,.078,.01,'bandpass',2.4);
       return;
     }
+    if(type==='fall'){
+      // Body weight, clothing against the floor, then the equipment settling.
+      layer(this.noise,198,70,3.8,.45,0,'lowpass',1.8);
+      layer(this.noise,105,55,5.6,.45,.012,'bandpass',1.8,0);
+      layer(this.noise,960,230,.38,.28,.009);
+      layer(this.noise,1900,520,.19,.4,.03,'bandpass',.8);
+      layer(this.noise,320,84,2.1,.38,.082,'lowpass',1.2);
+      layer(this.noise,3100,1200,.23,.085,.097,'bandpass',3);
+      layer(this.noise,745,300,.49,.35,.152);
+      layer(this.noise,1850,440,.19,.31,.173,'bandpass',1.2);
+      layer(this.noise,1400,270,.14,.4,.246,'bandpass',.8);
+      return;
+    }
     if(type==='uncap'){
       layer(this.noise,6400,2700,.19,.021);
       layer(this.noise,1850,640,.38,.058,.009,'bandpass',3);

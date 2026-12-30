@@ -8,7 +8,7 @@ export const CFG = Object.freeze({
   points: Object.freeze({body: 50, head: 100, sidearmBonus: 25, grenade: 75}),
   punchRange: 1.5, punchWindup: .6, punchRecovery: .8,
   crateHeight: 1.25, woodRetention: .65,
-  respawn: 1.5, protection: 1.6, recordKey: 'sector12.best.v1'
+  respawn: 1.5, finalHold: .5, protection: 1.6, recordKey: 'sector12.best.v1'
 });
 export const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 export function random(seed) {

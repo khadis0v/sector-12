@@ -184,10 +184,17 @@ class Game{
     this.time+=dt;this.view.dust.value=this.time;
     this.effects.tick(dt);this.fx.tick(dt);
     if(this.revive>0){
-      this.weapon.grenade.tick(dt,this);
-      this.revive-=dt;this.enemies.wrecks.tick(dt);
-      this.player.fallView(this.revive);
-      if(this.revive<1e-8)this.respawn();
+      const final=this.deaths>=CFG.lives;
+      if(!final)this.weapon.grenade.tick(dt,this);
+      this.revive=Math.max(0,this.revive-dt);
+      this.enemies.wrecks.tick(dt);
+      const impact=this.player.fallView(this.revive-(final?CFG.finalHold:0));
+      if(impact)this.sound.play('fall',impact.back?0:impact.sign*.26,impact.level);
+      if(this.revive<1e-8){
+        this.revive=0;
+        if(final)this.stop('over');
+        else this.respawn();
+      }
       return;
     }
     this.shield=Math.max(0,this.shield-dt);
@@ -198,9 +205,11 @@ class Game{
       this.deaths++;
       this.player.zoom=0;this.weapon.flash=0;this.weapon.cancelReload();
       this.weapon.injection=null;
-      if(this.deaths>=CFG.lives){this.stop('over');return}
-      this.player.startFall();
-      this.revive=CFG.respawn;this.fn.disconnect();this.player.release();
+      const final=this.deaths>=CFG.lives;
+      if(final)this.weapon.grenade.reset();
+      this.player.startFall(this.deaths);
+      this.revive=CFG.respawn+(final?CFG.finalHold:0);
+      this.fn.disconnect();this.player.release();
     }
   }
   advance(delta){
@@ -221,7 +230,7 @@ class Game{
   }
   draw(delta){
     this.fx.upload(this.view.camera);
-    this.view.draw(Math.min(delta||0,CFG.maxFrame),delta===undefined||!delta);if(!this.revive)this.weapon.draw(this.view,this.player);this.ui.render(this);
+    this.view.draw(Math.min(delta||0,CFG.maxFrame),delta===undefined||!delta);if(this.player.hp>0)this.weapon.draw(this.view,this.player);this.ui.render(this);
   }
 }
 export const game=new Game();
