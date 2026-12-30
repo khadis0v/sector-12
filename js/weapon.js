@@ -76,6 +76,7 @@ export class Weapon{
     this.model.add(this.light,this.burst,this.core);
     this.light.position.z=this.burst.position.z=this.spec.tip;
     this.core.position.z=this.spec.tip+.044;
+    this.windup=0;
     this.velocity=this.ready=this.kick=this.hit=this.flash=0;
   }
   switchTo(index,g){
@@ -127,6 +128,10 @@ export class Weapon{
     this.ready+=((g.player.firing?0:g.player.sprint)-this.ready)*(1-Math.exp(-15*dt));
     this.hit=Math.max(0,this.hit-dt);this.flash=Math.max(0,this.flash-dt);
     this.drawTime=Math.max(0,this.drawTime-dt);
+    if(this.spec.grenade){
+      const holding=g.player.firing&&this.ammo&&!this.drawTime;
+      this.windup=T.MathUtils.clamp(this.windup+(holding?dt:-dt),0,.14);
+    }
     this.healNotice=Math.max(0,this.healNotice-dt);
     for(const slot of this.slots)slot.cool=Math.max(0,slot.cool-dt);
     if(this.slots[GRENADE].cool<1e-8)this.slots[GRENADE].ammo=1;
@@ -254,10 +259,11 @@ export class Weapon{
     }
     if(this.spec.grenade){
       const bob=Math.sin(player.stride*2)*player.moving*.0018;
-      const lower=this.cool*1.6;
-      this.model.position.set(Math.min(.34,aspect*.245)-player.lagX*.4,
-        -.197+bob-lower+player.lagY*.4-.04*this.ready,-.862);
-      this.model.rotation.set(.12+player.lagY,-.25+player.lagX,.28+lower+.13*this.ready,'ZYX');
+      const lower=this.cool*1.6,hold=ease(this.windup,0,.14);
+      this.model.position.set(Math.min(.34+.054*hold,aspect*(.245+.025*hold))-player.lagX*.4,
+        -.197+bob-lower+player.lagY*.4-.04*this.ready+.077*hold,-.862+.088*hold);
+      this.model.rotation.set(.12+player.lagY+.36*hold,-.25+player.lagX+.19*hold,
+        .28+lower+.13*this.ready-.43*hold,'ZYX');
       this.light.intensity=0;this.burst.visible=this.core.visible=false;
       return this.renderHeld(view);
     }

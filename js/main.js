@@ -65,9 +65,10 @@ class Game{
       if(e.button===0){
         const {ammo,spec,reload,injection}=this.weapon;
         if(injection||(!ammo&&(!spec.reload||reload)))return;
-        // An empty click requests a reload, never a burst when it finishes.
+        // A grenade already queued during equip must only leave the hand once.
+        if(spec.grenade&&this.player.trigger)return;
         this.player.firing=ammo>0;
-        this.player.trigger=true;
+        this.player.trigger=!spec.grenade;
       }
       if(e.button===2){
         e.preventDefault();
@@ -75,7 +76,12 @@ class Game{
       }
     });
     document.addEventListener('mouseup',e=>{
-      if(e.button===0)this.player.firing=false;
+      if(e.button!==0)return;
+      // Only a matching release throws. Pause, death and switching weapons
+      // clear firing, so releasing the button afterwards does nothing.
+      const p=this.player;
+      if(playing()&&p.hp>0&&p.firing&&this.weapon.spec.grenade)p.trigger=true;
+      p.firing=false;
     });
     this.canvas.addEventListener('contextmenu',e=>e.preventDefault());
     document.addEventListener('pointerlockchange',()=>{
