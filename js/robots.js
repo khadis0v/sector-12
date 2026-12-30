@@ -161,8 +161,10 @@ export class Robots{
     bot.pending=CFG.botRespawn;bot.root.visible=false;this.list.splice(this.list.indexOf(bot),1);
     // The projectile keeps its identity even after switching weapons.
     const grenade=source==='grenade',headshot=!grenade&&head;
-    const points=grenade?CFG.points.grenade:
-      (headshot?CFG.points.head:CFG.points.body)+(source==='sidearm'?CFG.points.sidearmBonus:0);
+    const rewards=CFG.points;
+    const points=grenade?rewards.grenade:
+      source==='sidearm'?(headshot?rewards.sidearmHead:rewards.sidearmBody):
+      (headshot?rewards.head:rewards.body);
     g.kills++;
     if(headshot)g.headshots++;
     g.score+=points;g.sound.play('down');
