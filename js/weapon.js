@@ -165,7 +165,13 @@ export class Weapon{
     if(this.spec.grenade&&!this.ammo)return;
     this.cool=this.spec.delay;
     this.ammo--;
-    if(this.spec.grenade){this.grenade.launch(g);return}
+    if(this.spec.grenade){
+      this.grenade.launch(g);
+      // The thrown grenade is already in the world. Skip stowing a duplicate.
+      this.held=null;
+      this.switchTo(this.primary,g);
+      return;
+    }
     this.flash=.052;this.core.rotation.z=Math.random()*Math.PI;
     g.enemies.hearShot(g.player.feet);
     g.sound.play('shot',0,Math.min(1,this.spec.kick),this.spec.sample);

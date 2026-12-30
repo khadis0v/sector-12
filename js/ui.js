@@ -1,3 +1,4 @@
+import {Equipment} from './equipment.js';
 import {CFG} from './config.js';
 import {ranking} from './ranking.js';
 const $=id=>document.getElementById(id);
@@ -10,6 +11,7 @@ function icon(button,id,label){
 }
 export class UI{
   constructor(g){
+    this.equipment=new Equipment($('equipment'));
     this.ranking=ranking;
     this.damageRing=$('hurt');
     const arc=this.damageRing.querySelector('g');
@@ -239,14 +241,8 @@ export class UI{
       this.damageRing.style.setProperty('--clearance',radius?(radius*2.7+2)+'vh':'');
     }
     $('stance').hidden=p.crouch<.66;
-    const slot=w.number;
     $('ammo').hidden=!w.spec.reload;
-    if(this.lastSlot!==slot){
-      this.lastSlot=slot;
-      for(const [index,el] of [...$('equipment').children].entries()){
-        el.classList.toggle('active',index+1===slot);
-      }
-    }
+    this.equipment.render(w,!!g.revive);
     text($('ammo').querySelector('span'),'/ '+w.spec.mag);
     text($('ammo').querySelector('b'),w.ammo);
     $('ammo').style.color=w.ammo<=Math.ceil(w.spec.mag*.15)?'#ffca43':'';
