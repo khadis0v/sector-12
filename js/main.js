@@ -63,12 +63,11 @@ class Game{
     document.addEventListener('mousedown',e=>{
       if(!playing())return;
       if(e.button===0){
-        // Handle each empty pull here, even if several clicks arrive between frames.
-        if(this.weapon.ammo===0||this.weapon.injection){
-          if(this.weapon.spec.reload)this.sound.play('empty');
-          return;
-        }
-        this.player.firing=true;this.player.trigger=true;
+        const {ammo,spec,reload,injection}=this.weapon;
+        if(injection||(!ammo&&(!spec.reload||reload)))return;
+        // An empty click requests a reload, never a burst when it finishes.
+        this.player.firing=ammo>0;
+        this.player.trigger=true;
       }
       if(e.button===2){
         e.preventDefault();
@@ -175,7 +174,7 @@ class Game{
   respawn(){
     const previous=this.player.feet.clone();
     const exposed=placePlayer(this.player,this.enemies.list,previous);
-    this.weapon.reset(this.weapon.index);
+    this.weapon.reset();
     this.view.camera.fov=65;this.view.camera.updateProjectionMatrix();
     this.revive=0;this.shield=CFG.protection;this.fn.connect();
     this.enemies.resumeSearch(this,exposed);

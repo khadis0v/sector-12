@@ -142,6 +142,8 @@ export class Weapon{
       }
     }
     if(this.drawTime===0){
+      // Only a new press counts, including one queued while drawing the gun.
+      if(g.player.trigger&&!this.ammo&&this.startReload(g))g.sound.play('empty');
       if(((this.spec.auto&&g.player.firing)||g.player.trigger)&&this.cool<1e-8&&!this.reload&&this.ammo>0)this.fire(g);
       g.player.trigger=false;
     }

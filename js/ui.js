@@ -213,7 +213,7 @@ export class UI{
     $('ammo').style.color=w.ammo<=Math.ceil(w.spec.mag*.15)?'#ffca43':'';
     let prompt='';
     if(w.reload)prompt='Перезарядка  '+w.reload.toFixed(1)+' с';
-    else if(!w.ammo&&w.spec.reload)prompt='R  Перезарядить';
+    else if(!w.ammo&&w.spec.reload)prompt='Перезарядить (ЛКМ или R)';
     else if(!w.ammo&&!w.injection)prompt=(w.spec.syringe?'Шприц':'Заряд')+' через '+(Math.ceil(w.cool*10)/10).toFixed(1)+' с';
     else if(w.healNotice>0&&!w.injection)prompt='+'+w.healed+' HP';
     else if(w.spec.syringe&&!w.injection&&!w.drawTime){
