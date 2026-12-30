@@ -303,7 +303,8 @@ body[data-mode="over"] h1{margin-bottom:clamp(16px,3.5vh,36px)}
 @media(max-width:767px){
   #menu{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto 1fr auto}
   .intro{grid-row:3;width:100%;align-self:center}
-  .standings{grid-column:1;grid-row:2;justify-self:end;width:min(100%,310px);margin-top:12px}
+  .standings{grid-column:1;grid-row:2;justify-self:end;width:min(100%,310px);margin-top:12px;gap:12px}
+  #round-result th,#round-result td{padding-block:5px}
   #leaders li{padding-block:5px}
   footer{margin-top:16px}
 }
