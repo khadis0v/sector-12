@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {trace} from './physics.js';
+import {CFG} from './config.js';
 
 // Only count crates in front of the first robot or solid impact. Resolve the
 // entire shot before applying damage so a kill never exposes a second target.
@@ -21,6 +22,15 @@ export function cast(g,dir){
 export function pelletPower(distance){
   const beyond=Math.max(0,distance-3);
   return 1/(1+(beyond/9)**2);
+}
+
+// Only the fixed centre pellet gets the precision bonus. Keep the effect
+// on the pellet that hit the head, not on the entire pattern. At 20 m it
+// takes a centred hit plus roughly two body hits to drop a fresh robot.
+export function pelletMultiplier(hit,primary){
+  if(!hit.head)return pelletPower(hit.dist)*(hit.multiplier??1);
+  const beyond=Math.max(0,hit.dist-3);
+  return (primary?5:CFG.headMultiplier)/(1+(beyond/30)**4);
 }
 
 // Sample an uncovered part of the silhouette inside the same projected circle.

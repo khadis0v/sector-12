@@ -6,7 +6,7 @@ import {group,box,bake} from './mesh.js';
 import {gunLighting} from './ceiling.js';
 import {FirstPersonHands} from './gloves.js';
 
-import {buckshot,cast,pelletPower} from './buckshot.js';
+import {buckshot,cast,pelletMultiplier} from './buckshot.js';
 
 const stowTime=.105,raiseTime=.16;
 
@@ -207,8 +207,9 @@ export class Weapon{
         g.effects.flash(origin,hit);
       }
       entry.head||=victim.head;
-      const power=this.spec.pellets?pelletPower(victim.dist):1;
-      entry.units+=power*CFG.woodRetention**layers*(victim.head?CFG.headMultiplier:1);
+      const multiplier=this.spec.pellets?pelletMultiplier(victim,primary):
+        victim.head?CFG.headMultiplier:victim.multiplier??1;
+      entry.units+=multiplier*CFG.woodRetention**layers;
       hits.set(victim.bot,entry);
     }
   }
