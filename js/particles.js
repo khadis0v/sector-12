@@ -1,11 +1,46 @@
 import * as T from 'three';
-import {paint} from './materials.js';
+import {dataTexture,fbm,noise} from './surfaces.js';
 import {floorHeight,slide} from './physics.js';
 import {clamp} from './config.js';
 
 const up=new T.Vector3(0,1,0),tmp=new T.Object3D(),direction=new T.Vector3(),rgb=new T.Color();
+const forward=new T.Vector3();
 const rand=(a,b)=>a+(b-a)*Math.random();
 const drift=()=>rand(-1,1);
+
+// Bake thin, curled strands once. The feather reaches zero before the
+// edge of the billboard, including when it fills a magnified view.
+function smokeMap(){
+  const n=192,pixels=new Uint8Array(n*n*4).fill(255);
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+    const u=(x+.5)/n,v=(y+.5)/n;
+    const feather=1-T.MathUtils.smoothstep(Math.hypot(u-.5,v-.5),.035,.49);
+    if(!feather){pixels[(y*n+x)*4+3]=0;continue}
+    const a=u+.23*(fbm(u,v,3)-.5),b=v+.19*(fbm(v,u+.3,4)-.5);
+    const swirl=fbm(a,b,6,4),filament=1-Math.abs(2*noise(a,b,17,8)-1);
+    pixels[(y*n+x)*4+3]=255*feather*(.13+.87*T.MathUtils.smoothstep(swirl+.13*filament,.32,.82));
+  }
+  return dataTexture(pixels,n);
+}
+
+function smokeMaterial(){
+  const mat=new T.MeshBasicMaterial({map:smokeMap(),transparent:true,depthWrite:false});
+  mat.onBeforeCompile=shader=>{
+    // Measure distance from the sight line in units of half the viewport
+    // height. Keep the transition circular on wide and narrow monitors.
+    shader.vertexShader='attribute float density; varying vec3 mist;\n'+shader.vertexShader.replace(
+      '#include <project_vertex>',`
+      #include <project_vertex>
+      mist=vec3(mvPosition.xy * projectionMatrix[1][1] / max(.001,-mvPosition.z),density);`);
+    shader.fragmentShader='varying vec3 mist;\n'+shader.fragmentShader.replace(
+      '#include <map_fragment>',`
+      #include <map_fragment>
+      float focus=smoothstep(.035,.36,length(mist.xy));
+      diffuseColor.a*=mist.z*mix(.125,1.,focus);`);
+  };
+  return mat;
+}
+
 class Batch{
   constructor(scene,n,geometry,mat){
     const mesh=this.mesh=new T.InstancedMesh(geometry,mat,n);
@@ -32,16 +67,9 @@ export class Particles{
       new T.MeshStandardMaterial({roughness:.1,emissive:0x004877}));
     this.spark=new Batch(scene,224,new T.BoxGeometry(1,1,1),
       new T.MeshBasicMaterial({transparent:true,blending:T.AdditiveBlending,depthWrite:false,toneMapped:false}));
-    const smoke=paint(96,96,c=>{
-      for(let i=0;i<80;i++){
-        const x=48+drift()*21,y=48+drift()*21;
-        const f=c.createRadialGradient(x,y,0,x,y,23);
-        f.addColorStop(0,'#ffffff27');f.addColorStop(1,'#ffffff00');
-        c.fillStyle=f;c.fillRect(x-23,y-23,46,46);
-      }
-    });
-    this.smoke=new Batch(scene,75,new T.PlaneGeometry(),
-      new T.MeshBasicMaterial({map:smoke,transparent:true,opacity:.36,depthWrite:false,side:T.DoubleSide}));
+    this.smoke=new Batch(scene,75,new T.PlaneGeometry(),smokeMaterial());
+    this.density=new T.InstancedBufferAttribute(new Float32Array(this.smoke.items.length),1);
+    this.smoke.mesh.geometry.setAttribute('density',this.density.setUsage(T.DynamicDrawUsage));
     this.batches=[this.brass,this.spark,this.chip,this.smoke,this.water];
     this.arcBuffer=new T.BufferAttribute(new Float32Array(2*9*5*3),3).setUsage(T.DynamicDrawUsage);
     const geo=new T.BufferGeometry();geo.setAttribute('position',this.arcBuffer);
@@ -56,9 +84,10 @@ export class Particles{
   fire(camera,muzzle){
     const shell=this.brass.emit(camera.localToWorld(new T.Vector3(.13,-.116,-.42)),0xfac168,1,3.8,9.81);
     shell.v.set(rand(1.63,2.52),rand(1.42,2.35),rand(-.6,.1)).applyQuaternion(camera.quaternion);
-    for(let i=0;i<3;i++){
-      const s=this.smoke.emit(muzzle,0xc3bfb1,.26,rand(.28,.65),-.43);
-      s.v.set(drift()*.165,rand(.16,.42),-.63).applyQuaternion(camera.quaternion);
+    for(const side of [-1,1]){
+      const s=this.smoke.emit(muzzle,0xb6b9b9,rand(.23,.33),rand(.31,.44),-.38);
+      s.muzzle=true;s.spin=side*rand(.55,1.35);
+      s.v.set(side*rand(.16,.39),rand(.13,.33),rand(-1.04,-.58)).applyQuaternion(camera.quaternion);
     }
   }
   burst(position,normal,kind,death=false){
@@ -76,6 +105,7 @@ export class Particles{
     }
     for(let i=0;i<(death?9:metal?1:4);i++){
       const s=this.smoke.emit(position,wood?0xcba77b:death?0x536573:0xb8bec3,death?1:.43,death?rand(.6,1.8):rand(.26,.64),-.51);
+      s.muzzle=false;s.spin*=.07;
       s.v.set(drift()*.35,rand(.1,.77),drift()*.35).addScaledVector(normal,.25);
     }
     if(death){this.arcTime=.34;this.arcCenter.copy(position);this.arcPhase=0;this.charged=false}
@@ -137,6 +167,9 @@ export class Particles{
   }
   // Update GPU buffers once per rendered frame, irrespective of simulation substeps.
   upload(camera){
+    forward.set(0,0,-1).applyQuaternion(camera.quaternion);
+    // Re-evaluate existing smoke as the scope opens, even mid-burst.
+    const visibility=.31+.69*T.MathUtils.smoothstep(camera.fov,28,65);
     for(const batch of this.batches){
       const o=batch.mesh;let idx=0;
       for(const s of batch.items){
@@ -153,8 +186,15 @@ export class Particles{
           rgb.multiplyScalar(2.5*f);
         }else if(batch===this.smoke){
           tmp.quaternion.copy(camera.quaternion);
-          tmp.rotateZ(s.angle*.1);
-          tmp.scale.setScalar(s.size*(.4+1.4*(1-f))*Math.min(1,f*4));
+          tmp.rotateZ(s.angle);
+          const depth=direction.subVectors(s.p,camera.position).dot(forward);
+          if(depth<=.1)continue;
+          const near=T.MathUtils.smoothstep(depth,.1,.66);
+          const size=near*s.size*(.52+1.53*(1-f));
+          tmp.scale.set(size*(s.muzzle ? .71 : .93),size,1);
+          // The plume grows and loses opacity throughout its lifetime.
+          const fade=s.muzzle ? .16*f*(.4+.6*f) : .24*f;
+          this.density.setX(idx,near*visibility*fade);
         }else{
           tmp.rotation.set(s.rest?Math.PI/2:s.angle,s.angle*.63,s.rest?0:s.angle*.65);
           tmp.scale.setScalar(s.size*Math.min(1,f*8));if(s.splinter)tmp.scale.y*=3.1;
@@ -162,6 +202,7 @@ export class Particles{
         tmp.updateMatrix();o.setMatrixAt(idx,tmp.matrix);o.setColorAt(idx++,rgb);
       }
       o.count=idx;
+      if(idx&&batch===this.smoke)this.density.needsUpdate=true;
       if(idx){o.instanceMatrix.needsUpdate=true;o.instanceColor.needsUpdate=true}
     }
   }
