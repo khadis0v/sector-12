@@ -130,16 +130,20 @@ export class UI{
     this.notice('');
     if(running){this.render(g);return}
     this.aimHint(paused?g.weapon.spec:g.weapon.slots[g.weapon.primary].spec);
-    const saved=this.ranking.profile.saved;
-    text($('best'),saved>=0?saved:g.best);
-    document.querySelector('.best').title='Личный рекорд в браузере '+g.best;
     document.querySelector('.title').toggleAttribute('hidden',!start);
     document.querySelector('h1').setAttribute('aria-label',start?'Сектор 12':paused?'Пауза':'Игра окончена');
     $('state').hidden=start;
     text($('state'),paused?'Пауза':'Игра окончена');
     const lives=CFG.lives-g.deaths;
-    const stats='Убито '+g.kills+'   /   Счёт '+g.score+(paused?'   /   Жизни '+lives:'   /   Гибели '+g.deaths);
-    text($('subtitle'),start?this.briefing:stats);
+    $('subtitle').hidden=g.mode==='over';
+    $('round-result').hidden=g.mode!=='over';
+    if(g.mode==='over'){
+      text($('result-kills'),g.kills);
+      text($('result-heads'),g.headshots);
+      text($('result-score'),g.score);
+    }else{
+      text($('subtitle'),start?this.briefing:'Убито '+g.kills+' / Счёт '+g.score+' / Жизни '+lives);
+    }
     const title=start?'Начать игру':paused?'Продолжить':'Ещё раз';
     text($('start').querySelector('span'),title);
     icon($('start'),start||paused?'play':'again',title);

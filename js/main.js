@@ -23,7 +23,7 @@ class Game{
     this.effects=new Effects(this.view.scene,this.view.materials,this.view.flash);
     this.fx=new Particles(this.view.scene,this.view.obstacles,this.sound);
     this.enemies=new Robots(this.view,this.weapon.slots);
-    this.kills=0;this.deaths=0;
+    this.kills=0;this.headshots=0;this.deaths=0;
     this.mode='menu';this.score=0;this.best=0;this.fps=0;
     try{this.best=Math.max(0,Number(localStorage.getItem(CFG.recordKey))||0)}
     catch{this.storageFailed=true}
@@ -139,7 +139,7 @@ class Game{
     if(this.mode==='playing')return;
     if(this.mode!=='pause'){
       this.sound.clear();this.score=0;this.time=0;this.acc=0;
-      this.revive=0;this.shield=0;this.deaths=0;this.kills=0;
+      this.revive=0;this.shield=0;this.deaths=0;this.kills=0;this.headshots=0;
       document.getElementById('feed').replaceChildren();
       this.weapon.reset();this.effects.reset();this.fx.reset();this.view.dust.value=0;
       if(this.mode==='over'){

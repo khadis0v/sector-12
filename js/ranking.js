@@ -15,18 +15,10 @@ function invitation(){
 }
 const invite=invitation(),solo=pages&&!invite;
 const storageKey=solo?'sector12.solo.v1':'sector12.ranking.v1';
-let endpoint=pages?null:'./api/scores',access;
-async function locate(config){
-  const {iv,data}=await (await fetch('./room.json?time='+Math.floor(Date.now()/30000),config)).json();
-  const bytes=value=>Uint8Array.from(atob(value),c=>c.charCodeAt(0));
-  const raw=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('room:'+invite));
-  const aes=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
-  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(iv)},aes,bytes(data));
-  const host=new TextDecoder().decode(plain);
-  if(!/^[a-z0-9-]+\.(?:app\.)?lhr\.life$/.test(host))throw new Error('Адрес недоступен');
+const endpoint=pages?'https://tracker.sportcenterpay.ru/sector-12/api/scores':'./api/scores';
+async function invitationHeader(){
   const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(invite));
-  access=Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
-  endpoint='https://'+host+'/api/scores';
+  return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
 }
 const hint='Браузер запомнит ник и будет отправлять лучшие результаты.';
 function read(){
@@ -41,21 +33,16 @@ async function request(options){
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),pages?45000:8000);
   try{
     const config={cache:'no-store',signal:controller.signal,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'};
-    if(!endpoint)await locate(config);
     const headers=new Headers(options?.headers);
-    if(pages)headers.set('X-Game-Invite',access);
+    if(pages)headers.set('X-Game-Invite',await invitationHeader());
     const response=await fetch(endpoint,{...config,...options,headers});
     if(!response.ok)throw Object.assign(new Error('Рейтинг недоступен'),{status:response.status});
     return await response.json();
-  }catch(error){
-    if(pages)endpoint=null;
-    throw error;
   }finally{clearTimeout(timer)}
 }
 class Ranking{
   constructor(){
     this.profile=read()||newProfile();
-    this.showName();
     this.form=$('score-form');this.field=$('nickname');
     this.form.onsubmit=e=>{
       e.preventDefault();
@@ -74,21 +61,10 @@ class Ranking{
     window.addEventListener('storage',e=>{
       if(e.key!==storageKey||!e.newValue)return;
       this.profile=read()||this.profile;
-      this.showName();
       this.sync();
     });
   }
-  showName(){
-    const name=this.profile.saved>=0?this.profile.name:'';
-    const player=$('record-player');
-    player.textContent=name;
-    player.title=name;
-    player.hidden=!name;
-    if(name)$('best').textContent=this.profile.saved;
-    $('record-label').hidden=!!name;
-  }
   persist(){
-    this.showName();
     try{localStorage.setItem(storageKey,JSON.stringify(this.profile))}
     catch{this.temporary=true}
   }
@@ -117,22 +93,25 @@ class Ranking{
     this.field.setAttribute('aria-invalid',String(!!error));
   }
   render(entries){
-    const rows=entries.map(({name,score},index)=>{
+    // The champion and the next five places come from the same snapshot.
+    const [leader,...rest]=entries.slice(0,6);
+    $('champion').hidden=!leader;
+    $('record-player').textContent=leader?.name??'';
+    $('record-player').title=leader?.name??'';
+    $('best').textContent=leader?.score??'';
+    // The highlighted leader already has a score, even without runners-up.
+    $('rank-points').hidden=!leader;
+    const rows=rest.map(({name,score},index)=>{
       const row=document.createElement('li');
       const place=document.createElement('span'),player=document.createElement('bdi'),points=document.createElement('b');
-      place.className='rank';place.textContent=index+1;
+      place.className='rank';place.textContent=index+2;
       player.className='name';player.textContent=name;player.title=name;
       points.textContent=score;
       row.append(place,player,points);
       return row;
     });
     $('leaders').replaceChildren(...rows);
-    const p=this.profile;
-    let message=rows.length?'':'Завершите партию, чтобы занять первое место.';
-    if(p.name&&p.saved>=0&&!entries.some(row=>row.name===p.name)){
-      message='Ваш рекорд '+p.saved+' очков. Вы пока вне топ-6.';
-    }
-    $('rank-status').textContent=message;
+    $('rank-status').textContent='';
   }
   async sync(){
     if(solo||this.mode==='playing'||document.hidden)return;
@@ -152,7 +131,11 @@ class Ranking{
       }
       this.render(await request());
     }catch(error){
-      if(posting&&(error.status===409||error.status===400)){
+      if(posting&&error.status===400&&p.best%100!==0){
+        // A running server from before variable rewards only accepts multiples of 100.
+        // Keep the profile and pending record until it has restarted.
+        $('rank-status').textContent='Рекорд сохранён в браузере. Для отправки нужно обновить сервер рейтинга.';
+      }else if(posting&&(error.status===409||error.status===400)){
         p.name='';this.persist();
         this.prompt(error.status===409?'Это имя уже занято, выберите другое.':'Проверьте имя и повторите попытку.');
         if(!this.form.hidden){this.field.disabled=false;this.field.select()}

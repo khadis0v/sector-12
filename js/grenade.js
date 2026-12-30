@@ -110,7 +110,7 @@ export class WaterGrenade{
     if(!hit&&wall>step)return;
     this.reset();
     if(hit){
-      g.enemies.damage(hit.bot,g,false,hit.bot.hp,'Разряд');
+      g.enemies.damage(hit.bot,g,false,hit.bot.hp,'grenade');
       g.weapon.hit=.13;
     }
     g.fx.splash(p,d,!!hit);

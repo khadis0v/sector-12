@@ -7,7 +7,7 @@
   <meta name="description" content="Сектор 12 — браузерный 3D-шутер от первого лица для компьютера. Сразитесь с пятью роботами на ночном складе и побейте свой рекорд.">
   <meta property="og:image" content="images/sector12.jpg">
   <meta property="og:title" content="Сектор 12">
-  <meta property="og:description" content="Три жизни против пяти роботов. Наберите больше очков и попадите в топ-6.">
+  <meta property="og:description" content="Три жизни против пяти роботов. Наберите больше очков и возглавьте рейтинг.">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
   <script type="importmap">
@@ -16,6 +16,9 @@
 </head>
 <body data-mode="menu">
   <svg width="0" height="0" class="icons" aria-hidden="true">
+    <symbol id="target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 1v5m0 12v5M1 12h5m12 0h5"/></symbol>
+    <symbol id="skull" viewBox="0 0 24 24"><path d="M7 17.5 4 16l-1-5a9 9 0 0 1 18 0l-1 5-3 1.5V21H7zm3 1V21m4-2.5V21"/><path fill="currentColor" stroke="none" d="M6 10l5 1.5C10 16 5 14 6 10m12 0-5 1.5c1 4.5 6 2.5 5-1.5M12 13l1.5 3h-3z"/></symbol>
+    <symbol id="medal" viewBox="0 0 24 24"><path d="M9 10 4 2h5l4.5 7.5M12 7l3-5h5l-5 8"/><circle cx="12" cy="15.5" r="6.5"/><path d="m12 12 1.1 2.2 2.5.4-1.8 1.8.4 2.5-2.2-1.2-2.2 1.2.4-2.5-1.8-1.8 2.5-.4Z" fill="currentColor" stroke="none"/></symbol>
     <symbol id="cup" viewBox="0 0 24 24"><path d="M6 3H18V9C18 18 6 18 6 9ZM6 5H2V7Q2 12 7 12M18 5H22V7Q22 12 17 12M12 16V20M7 21H17"/></symbol>
     <symbol id="expand" viewBox="0 0 24 24"><path d="M9 4H4V9M15 4H20V9M4 15V20H9M20 15V20H15"/></symbol>
     <symbol id="contract" viewBox="0 0 24 24"><path d="M4 9H9V4M15 4V9H20M4 15H9V20M15 20V15H20"/></symbol>
@@ -39,7 +42,6 @@
     <header>
       <div class="brand"><img alt="" src="favicon.svg" width="64" height="64" fetchpriority="high">Бой на складе</div>
       <div class="options">
-        <a class="best" href="#ranking" title="Показать топ-6"><svg><use href="#cup"/></svg><span id="record-label"><span class="personal">Личный </span>рекорд</span><bdi id="record-player" hidden></bdi> <b id="best">0</b></a>
         <button id="sound" aria-label="Выключить звук" title="Выключить звук"><svg><use href="#audio"/></svg></button>
         <button id="fullscreen" aria-label="На весь экран" title="На весь экран"><svg><use href="#expand"/></svg></button>
       </div>
@@ -64,7 +66,7 @@
           <path d="M600 14L614 0H660L674 14V48L626 77V82H674V104H599V66L648 36V22H625V34H600Z"/>
         </g>
       </svg><span id="state" hidden></span></h1>
-      <p id="subtitle">Три жизни против пяти роботов. За каждого по 100 очков.</p>
+      <p id="subtitle">Три жизни против пяти роботов.</p>
       <form id="score-form" hidden>
         <label for="nickname">Ник в рейтинге</label>
         <div>
@@ -135,11 +137,25 @@
         </dl>
       </div>
     </section>
-    <aside id="ranking" aria-labelledby="rank-title" tabindex="-1">
-      <div class="rank-heading"><h2 id="rank-title">Топ-6 игроков</h2><span>Очки</span></div>
-      <ol id="leaders"></ol>
-      <p id="rank-status" role="status">Загружаем рекорды…</p>
-    </aside>
+    <div class="standings">
+      <aside id="ranking" aria-labelledby="rank-title" tabindex="-1">
+        <div class="best" id="champion" hidden>
+          <svg aria-hidden="true"><use href="#cup"/></svg>
+          <div><span id="record-label">1 место</span><bdi id="record-player"></bdi></div>
+          <b id="best"></b>
+        </div>
+        <div class="rank-heading"><h2 id="rank-title">Топ-5 игроков</h2><span id="rank-points" hidden>Очки</span></div>
+        <ol id="leaders" start="2"></ol>
+        <p id="rank-status" role="status"></p>
+      </aside>
+      <table id="round-result" aria-label="Итоги партии" hidden>
+        <tbody>
+          <tr><th scope="row"><svg aria-hidden="true"><use href="#target"/></svg>Убито</th><td id="result-kills"></td></tr>
+          <tr><th scope="row" aria-label="Из них в голову" title="Роботы, уничтоженные попаданием в голову"><svg aria-hidden="true"><use href="#skull"/></svg>В голову</th><td id="result-heads"></td></tr>
+          <tr><th scope="row"><svg aria-hidden="true"><use href="#medal"/></svg>Очки</th><td id="result-score"></td></tr>
+        </tbody>
+      </table>
+    </div>
     <footer><svg><use href="#pin"/></svg>Ночной склад</footer>
   </main>
   <aside id="hud" hidden>
@@ -194,7 +210,6 @@
       button.hidden=!document.getElementById('world').requestPointerLock;
       button.disabled=false;button.onclick=boot;
       button.querySelector('span').textContent='Загрузить арену';
-      try{document.getElementById('best').textContent=Number(localStorage.getItem('sector12.best.v1'))||0}catch{}
     }else boot();
   </script>
 </body>

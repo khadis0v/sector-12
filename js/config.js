@@ -4,7 +4,8 @@ export const CFG = Object.freeze({
   jump: 7.45, gravity: 20, sensitivity: .00205,
   lives: 3, hp: 100, mag: 30, reload: 1.5, shot: 1/8, marks: 50,
   botRadius: .44, botHp: 3, damage: 10, headMultiplier: 3, warning: .2, warningJitter: .08,
-  botCount: 5, botRespawn: 1.25, ghost: 2, points: 100,
+  botCount: 5, botRespawn: 1.25, ghost: 2,
+  points: Object.freeze({body: 50, head: 100, sidearmBonus: 25, grenade: 75}),
   punchRange: 1.5, punchWindup: .6, punchRecovery: .8,
   crateHeight: 1.25, woodRetention: .65,
   respawn: 1.5, protection: 1.6, recordKey: 'sector12.best.v1'

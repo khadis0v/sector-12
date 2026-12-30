@@ -150,7 +150,7 @@ export class Robots{
     }
     return victim;
   }
-  damage(bot,g,head=false,amount=head?CFG.headMultiplier:1,action=''){
+  damage(bot,g,head=false,amount=head?CFG.headMultiplier:1,source=g.weapon.spec.sample){
     if(bot.ghost>0||!bot.root.visible||bot.hp<=0)return;
     bot.hp=Math.max(0,bot.hp-amount);bot.flash=.095;
     if(bot.hp>0){bot.underFire=.65;g.sound.play('impact');return}
@@ -159,8 +159,14 @@ export class Robots{
     g.fx.burst(bot.source,new T.Vector3(0,1,0),'metal',true);
     g.effects.light(bot.source,0x68caff,12,.31);
     bot.pending=CFG.botRespawn;bot.root.visible=false;this.list.splice(this.list.indexOf(bot),1);
-    g.kills++;g.score+=CFG.points;g.sound.play('down');
-    g.ui.record(g.time,bot.id,head,CFG.points,action);
+    // The projectile keeps its identity even after switching weapons.
+    const grenade=source==='grenade',headshot=!grenade&&head;
+    const points=grenade?CFG.points.grenade:
+      (headshot?CFG.points.head:CFG.points.body)+(source==='sidearm'?CFG.points.sidearmBonus:0);
+    g.kills++;
+    if(headshot)g.headshots++;
+    g.score+=points;g.sound.play('down');
+    g.ui.record(g.time,bot.id,headshot,points,grenade?'Разряд':'');
   }
   style(bot){
     const winding=bot.melee!=null&&bot.melee<CFG.punchWindup;
