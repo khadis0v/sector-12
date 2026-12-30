@@ -130,7 +130,9 @@ export class UI{
     this.notice('');
     if(running){this.render(g);return}
     this.aimHint(paused?g.weapon.spec:g.weapon.slots[g.weapon.primary].spec);
-    text($('best'),g.best);
+    const saved=this.ranking.profile.saved;
+    text($('best'),saved>=0?saved:g.best);
+    document.querySelector('.best').title='Личный рекорд в браузере '+g.best;
     document.querySelector('.title').toggleAttribute('hidden',!start);
     document.querySelector('h1').setAttribute('aria-label',start?'Сектор 12':paused?'Пауза':'Игра окончена');
     $('state').hidden=start;

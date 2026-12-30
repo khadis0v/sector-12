@@ -19,7 +19,7 @@ let endpoint=pages?null:'./api/scores',access;
 async function locate(config){
   const {iv,data}=await (await fetch('./room.json?time='+Math.floor(Date.now()/30000),config)).json();
   const bytes=value=>Uint8Array.from(atob(value),c=>c.charCodeAt(0));
-  const raw=Uint8Array.from(invite.match(/../g),v=>parseInt(v,16));
+  const raw=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('room:'+invite));
   const aes=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
   const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(iv)},aes,bytes(data));
   const host=new TextDecoder().decode(plain);
@@ -84,6 +84,7 @@ class Ranking{
     player.textContent=name;
     player.title=name;
     player.hidden=!name;
+    if(name)$('best').textContent=this.profile.saved;
     $('record-label').hidden=!!name;
   }
   persist(){
