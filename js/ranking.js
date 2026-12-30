@@ -15,8 +15,20 @@ function invitation(){
 }
 const invite=invitation(),solo=pages&&!invite;
 const storageKey=solo?'sector12.solo.v1':'sector12.ranking.v1';
-let endpoint=pages?null:'./api/scores';
-const hint='Введите имя один раз. Дальше рекорд обновится сам.';
+let endpoint=pages?null:'./api/scores',access;
+async function locate(config){
+  const {iv,data}=await (await fetch('./room.json?time='+Math.floor(Date.now()/30000),config)).json();
+  const bytes=value=>Uint8Array.from(atob(value),c=>c.charCodeAt(0));
+  const raw=Uint8Array.from(invite.match(/../g),v=>parseInt(v,16));
+  const aes=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
+  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(iv)},aes,bytes(data));
+  const host=new TextDecoder().decode(plain);
+  if(!/^[a-z0-9-]+\.(?:app\.)?lhr\.life$/.test(host))throw new Error('Адрес недоступен');
+  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(invite));
+  access=Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
+  endpoint='https://'+host+'/api/scores';
+}
+const hint='Браузер запомнит ник и будет отправлять лучшие результаты.';
 function read(){
   try{return JSON.parse(localStorage.getItem(storageKey))}catch{return null}
 }
@@ -26,17 +38,12 @@ function newProfile(){
   return {key,name:'',best:-1,saved:-1};
 }
 async function request(options){
-  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),pages?45000:8000);
   try{
     const config={cache:'no-store',signal:controller.signal,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'};
-    if(!endpoint){
-      // The public file contains only a host. Never put invitations in URLs sent to the server.
-      const {host}=await (await fetch('./room.json?time='+Math.floor(Date.now()/30000),config)).json();
-      if(!/^[a-z0-9-]+\.trycloudflare\.com$/.test(host))throw new Error('Адрес недоступен');
-      endpoint='https://'+host+'/api/scores';
-    }
+    if(!endpoint)await locate(config);
     const headers=new Headers(options?.headers);
-    if(pages)headers.set('X-Game-Invite',invite);
+    if(pages)headers.set('X-Game-Invite',access);
     const response=await fetch(endpoint,{...config,...options,headers});
     if(!response.ok)throw Object.assign(new Error('Рейтинг недоступен'),{status:response.status});
     return await response.json();
@@ -57,7 +64,9 @@ class Ranking{
         this.prompt('Укажите имя до 16 знаков. Подойдут буквы, цифры, пробел, точка, дефис и подчёркивание.');
         return;
       }
-      this.profile.name=name;this.persist();this.sync();
+      this.profile.name=name;this.persist();this.prompt();
+      $('rank-status').textContent='Сохраняем результат…';
+      this.sync();
     };
     this.field.oninput=()=>this.prompt();
     window.addEventListener('online',()=>this.sync());
@@ -97,7 +106,7 @@ class Ranking{
     }
     this.prompt(this.conflict);
     this.sync();
-    this.timer=setInterval(()=>this.sync(),20000);
+    this.timer=setInterval(()=>this.sync(),45000);
   }
   prompt(error){
     this.conflict=error;
@@ -120,7 +129,7 @@ class Ranking{
     const p=this.profile;
     let message=rows.length?'':'Завершите партию, чтобы занять первое место.';
     if(p.name&&p.saved>=0&&!entries.some(row=>row.name===p.name)){
-      message='Ваш результат за пределами топ-6: '+p.saved;
+      message='Ваш рекорд '+p.saved+' очков. Вы пока вне топ-6.';
     }
     $('rank-status').textContent=message;
   }
@@ -138,6 +147,7 @@ class Ranking{
         p.name=result.name;p.saved=result.score;p.best=Math.max(p.best,p.saved);
         this.persist();this.prompt();
         this.again=p.best>p.saved;
+        if(result.top){this.render(result.top);return}
       }
       this.render(await request());
     }catch(error){
